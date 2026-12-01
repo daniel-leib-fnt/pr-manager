@@ -174,6 +174,11 @@ test("small changes are always the agent's to decide, anything above only within
   assert.equal(mayDecide('contained', 'high', { contained: 'never', structural: 'never' }), false, 'the default allows nothing new');
 });
 
+test('a matter of opinion always waits for me, however small', () => {
+  assert.equal(mayDecide('local', 'high', limits, true), false);
+  assert.equal(mayDecide('contained', 'high', { contained: 'low', structural: 'low' }, true), false);
+});
+
 test('a batch is autonomous only when I submitted none of its pending items', () => {
   const agent = comment({ state: 'fixed', by_agent: 1, risk: 'contained' });
   const small = comment({ id: 2, state: 'fixed', by_agent: 1, risk: 'local' });

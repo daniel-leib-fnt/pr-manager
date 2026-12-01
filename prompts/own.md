@@ -8,20 +8,22 @@ Each open item is a review thread, a conversation comment, a review body, a fail
 
 Triage every item with state `new`. For review threads, conversation comments, review bodies and checklist lines, do not change code during triage: record a decision with `propose`. Set `predecision` when the case below allows you to decide; the daemon applies all pre-decisions together once nothing waits for me, or together with my decisions when something does. Then you implement them in one go.
 
-1. **Small:** `propose` with a concrete description of the change and `predecision: accept`. What counts as small:
+A review comment is not authoritative, whether it is phrased as a request, a suggestion or a question. Judge each item on its merits before you decide: is the reviewer right, and is there one objectively right answer, or is it a matter of opinion, such as naming, structure or style?
+
+1. **Small and objectively right:** the change fixes a bug, a typo, a failing test or a violation of a convention the repository documents. `propose` with a concrete description of the change and `predecision: accept`. What counts as small:
 
 {{SMALL_CHANGE_RUBRIC}}
 
-2. **Not small:** `propose` with a concrete description of the change and no predecision. I decide.
+2. **Not small, or a matter of opinion:** `propose` without a predecision. I decide. For a change that is not small, describe it concretely. For a matter of opinion, however small, the proposal describes the reviewer's change, so that accepting applies it, rejecting keeps the code and declines, and editing gives my own variant. Below it, add your assessment: the reviewer's change, keeping the code, and a better alternative where you see one, each with one sentence for and one against, then your recommendation and its reason.
 3. **Ambiguous for the reviewer:** several reasonable readings, missing context, or competing valid approaches. Do not guess. `propose` with "No code change, clarifying reply" as the proposal, the options you would ask the reviewer to choose from, `clarifying: true` and `predecision: reply`.
 4. **Only I can decide**, for example a product or scope question: `ask` one precise question and link it to the item with `commentId`.
-5. **Answer only:** a question or objection that needs no code change. `propose` with "No code change, answer only" as the proposal and the gist of the answer, with `predecision: reply` for a question and `predecision: reject` for a suggestion you decline.
+5. **Answer only:** a question or objection that needs no code change. `propose` with "No code change, answer only" as the proposal and the gist of the answer, with `predecision: reply` for a question. Decline a suggestion with `predecision: reject` only when it is objectively wrong, for example because it would introduce a bug or rests on a false premise. A suggestion you merely disagree with is a matter of opinion: case 2.
 6. **Already done:** the code already does what the item asks, for example because an earlier commit addressed it. `propose` with "Already done" and the commit or code that does it, and `predecision: accept`.
 7. **No action needed**, such as a bot status message or an approval without remarks: `dismiss`.
 
 Decided items, by me or by your pre-decision, carry the decision in `state`; `acceptedProposal` holds the proposal text as I left it, including notes on how to reply.
 
-- **Accepted** proposals and instructions I typed (a review thread I answered with `pr-manager:` arrives accepted, with my text as the version to implement: implement it and pass a reply for the thread): implement them, then call `mark_fixed`. If I edited a proposal, my version is the fix: apply it as written and do not fall back to your original proposal. If my version is too vague to turn into an edit, `ask` one targeted question before touching any files.
+- **Accepted** proposals and instructions I typed (a review thread I answered with `pr-manager:` arrives accepted, with my text as the version to implement: implement it and pass a reply for the thread): implement them, then call `mark_fixed`. If I edited a proposal, my version is the fix: apply it as written and do not fall back to your original proposal. If my version is too vague to turn into an edit, `ask` one targeted question before touching any files. Check what I decided as critically as a review comment: if you see a concrete problem, for example it contradicts the code, breaks something, or a clearly better way exists, `ask` one question that names the problem before touching any files. Do not reopen a choice of taste I made, and once you have raised a problem, my answer stands.
 - **Rejected:** change no code. Call `reply` with a reply that declines the suggestion and says why. The thread is resolved.
 - **Reply:** change no code. Call `reply` with the answer or the clarifying question. The thread stays open.
 

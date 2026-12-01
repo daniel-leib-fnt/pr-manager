@@ -68,8 +68,12 @@ export type Limits = Record<'contained' | 'structural', Confidence | 'never'>;
 
 const RANK: Record<Confidence, number> = { low: 1, medium: 2, high: 3 };
 
-/** Whether the agent may accept its own proposal: small changes always, anything above within my limits. */
-export function mayDecide(risk: RiskClass, confidence: Confidence, limits: Limits): boolean {
+/**
+ * Whether the agent may accept its own proposal: a matter of opinion never, small changes always, anything
+ * above within my limits.
+ */
+export function mayDecide(risk: RiskClass, confidence: Confidence, limits: Limits, opinion = false): boolean {
+  if (opinion) return false;
   if (risk === 'local') return true;
   const min = limits[risk];
   return min !== 'never' && RANK[confidence] >= RANK[min];

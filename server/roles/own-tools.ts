@@ -78,18 +78,18 @@ export function ownTools(ctx: ToolContext<OwnPr>): AgentTool[] {
     proposal: string,
     predecision: Decision | undefined,
     clarifying: boolean | undefined,
-    rating?: { riskClass?: RiskClass; confidence?: Confidence; reason?: string },
+    rating?: { riskClass?: RiskClass; confidence?: Confidence; reason?: string; opinion?: boolean },
   ) {
     const c = ownComment(commentId);
     if (!c || (c.state !== 'new' && c.state !== 'accepted')) return fail(`Comment ${commentId} is not open.`);
     let decision: Decision | null = predecision ?? null;
     const rated = !!rating && (predecision === undefined || predecision === 'accept');
     if (rated) {
-      const { riskClass, confidence, reason } = rating;
+      const { riskClass, confidence, reason, opinion } = rating;
       if (!riskClass || !confidence || !reason?.trim())
         return fail(`A proposal that changes code needs riskClass, confidence and reason. Call propose for comment ${commentId} again.`);
       const ciExhausted = c.kind === 'ci' && pr().ci_attempts >= setting('maxCiAttempts');
-      decision = !ciExhausted && mayDecide(riskClass, confidence, autonomyLimits()) ? 'accept' : null;
+      decision = !ciExhausted && mayDecide(riskClass, confidence, autonomyLimits(), opinion) ? 'accept' : null;
     }
     db.update('comments', commentId, {
       state: 'proposal',
@@ -153,7 +153,7 @@ export function ownTools(ctx: ToolContext<OwnPr>): AgentTool[] {
     setting('autonomy')
       ? def(
           'propose',
-          'Records how to handle a comment: describe the change you propose, or for no code change what the reply would say. A proposal that changes code carries riskClass, confidence and reason and no predecision: the daemon decides from them whether it is accepted or waits for me. A proposal without a code change carries its predecision instead. Do not change code for it yet and do not draft the reply; both follow once every decision of the PR is made. Set clarifying to true when you suggest a reply that asks the reviewer to clarify.',
+          'Records how to handle a comment: describe the change you propose, or for no code change what the reply would say. A proposal that changes code carries riskClass, confidence and reason and no predecision: the daemon decides from them whether it is accepted or waits for me. A proposal without a code change carries its predecision instead. Do not change code for it yet and do not draft the reply; both follow once every decision of the PR is made. Set clarifying to true when you suggest a reply that asks the reviewer to clarify. Set opinion to true for a matter of opinion, such as naming, structure or style: it then always waits for me.',
           {
             commentId: z.number(),
             proposal: z.string(),
@@ -162,6 +162,7 @@ export function ownTools(ctx: ToolContext<OwnPr>): AgentTool[] {
             riskClass: z.enum(['local', 'contained', 'structural']).optional(),
             confidence: z.enum(['high', 'medium', 'low']).optional(),
             reason: z.string().optional(),
+            opinion: z.boolean().optional(),
           },
           async (a) => propose(a.commentId, a.proposal, a.predecision, a.clarifying, a),
         )
