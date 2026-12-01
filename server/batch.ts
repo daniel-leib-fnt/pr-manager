@@ -136,9 +136,19 @@ export function activeDaysBetween(start: Date, end: Date, days: number[]): numbe
 /** The first line of the comment: a task for me that the agent never gets as an item. */
 export const finalReviewHeader = (login: string) => `* [ ] Final review by @${login}`;
 
-/** The changes of a pushed batch that the agent decided alone; self-review corrections only improve these. */
+/**
+ * The changes of a pushed batch that the agent decided alone above class `local`. Small changes, CI fixes and
+ * merge conflicts are left out, and self-review corrections only improve the changes listed.
+ */
 export const finalReviewItems = (comments: Comment[]): Comment[] =>
-  comments.filter((c) => c.state === 'fixed' && !c.clarify && (c.by_agent || c.auto) && c.kind !== 'self_review');
+  comments.filter(
+    (c) =>
+      c.state === 'fixed' &&
+      !c.clarify &&
+      (c.by_agent || c.auto) &&
+      (c.kind === 'thread' || c.kind === 'issue_comment' || c.kind === 'review_body') &&
+      (c.risk === 'contained' || c.risk === 'structural'),
+  );
 
 const oneLine = (text: string, max: number) => {
   const t = text.replace(/\s+/g, ' ').trim();
@@ -150,17 +160,10 @@ const noMention = (text: string) => text.replace(/@(?=\w)/g, '@\u200b');
 
 /** One line for one change: where it came from, what changed, how the agent rated it, and the commit. */
 export function finalReviewBullet(pr: Pick<OwnPr, 'url'>, c: Comment, sha: string): string {
-  const label =
-    c.kind === 'ci'
-      ? 'CI failure'
-      : c.kind === 'conflict'
-        ? 'Merge conflict'
-        : c.kind === 'instruction'
-          ? 'Instruction'
-          : `${c.author ?? 'ghost'}'s comment`;
+  const label = `${c.author ?? 'ghost'}'s comment`;
   const source = c.url ? `[${label}](${c.url})` : label;
   const what = noMention(oneLine(c.proposal ?? c.reply_draft ?? 'fixed directly', 300));
-  const rating = `${c.risk ?? 'local'}${c.confidence ? `, ${c.confidence} confidence` : ''}`;
+  const rating = `${c.risk}${c.confidence ? `, ${c.confidence} confidence` : ''}`;
   const reason = c.reason ? `: ${noMention(oneLine(c.reason, 300))}` : '';
   return `* ${source}: ${what} (${rating}${reason}) [${sha.slice(0, 7)}](${pr.url}/commits/${sha})`;
 }

@@ -249,16 +249,19 @@ test('active days count the days that began after the start, on active days only
   assert.equal(activeDaysBetween(at('2026-11-27T16:00'), at('2026-11-30T08:00'), []), 3, 'without active days every day counts');
 });
 
-test('the final review lists only pushed changes the agent decided alone', () => {
-  const agent = comment({ id: 1, state: 'fixed', by_agent: 1 });
-  const auto = comment({ id: 2, kind: 'ci', state: 'fixed', auto: 1 });
-  const mine = comment({ id: 3, state: 'fixed' });
-  const reply = comment({ id: 4, state: 'fixed', by_agent: 1, clarify: 1 });
-  const skipped = comment({ id: 5, state: 'skipped', by_agent: 1 });
-  const done = comment({ id: 6, state: 'done', by_agent: 1 });
-  const selfReview = comment({ id: 7, kind: 'self_review', state: 'fixed', by_agent: 1 });
+test('the final review lists only pushed review changes above local that the agent decided alone', () => {
+  const contained = comment({ id: 1, state: 'fixed', by_agent: 1, risk: 'contained' });
+  const structural = comment({ id: 2, kind: 'issue_comment', state: 'fixed', by_agent: 1, risk: 'structural' });
+  const local = comment({ id: 3, state: 'fixed', by_agent: 1, risk: 'local' });
+  const unrated = comment({ id: 4, state: 'fixed', by_agent: 1 });
+  const ci = comment({ id: 5, kind: 'ci', state: 'fixed', auto: 1, risk: 'contained' });
+  const conflict = comment({ id: 6, kind: 'conflict', state: 'fixed', by_agent: 1, risk: 'contained' });
+  const mine = comment({ id: 7, state: 'fixed', risk: 'contained' });
+  const reply = comment({ id: 8, state: 'fixed', by_agent: 1, clarify: 1, risk: 'contained' });
+  const skipped = comment({ id: 9, state: 'skipped', by_agent: 1, risk: 'contained' });
+  const selfReview = comment({ id: 10, kind: 'self_review', state: 'fixed', by_agent: 1, risk: 'contained' });
   assert.deepEqual(
-    finalReviewItems([agent, auto, mine, reply, skipped, done, selfReview]).map((c) => c.id),
+    finalReviewItems([contained, structural, local, unrated, ci, conflict, mine, reply, skipped, selfReview]).map((c) => c.id),
     [1, 2],
   );
 });
@@ -285,8 +288,6 @@ test('a final-review line is one line with its source, change, rating and commit
       '(contained, medium confidence: Stays inside the topic.) [abcdef0](https://github.com/o/r/pull/7/commits/abcdef0123456789)',
     ),
   );
-  const ci = finalReviewBullet(pr, comment({ kind: 'ci', state: 'fixed', auto: 1, author: 'ci', note: '[]' }), sha);
-  assert.ok(ci.startsWith('* CI failure: fixed directly (local) '), ci);
 });
 
 test('a final review is open while its first line is an unticked box of mine', () => {
