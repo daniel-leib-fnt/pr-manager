@@ -72,6 +72,7 @@ export function createPoller({ db }: { db: Db }) {
     const known = db.prByUrl(gh.url);
     const role = roleOf(known ?? { role: found });
     const state = ghState(gh);
+    const checks = buildState(gh, buildRules(gh.repository.nameWithOwner));
     const fields = {
       title: gh.title,
       head_ref: gh.headRefName,
@@ -80,7 +81,7 @@ export function createPoller({ db }: { db: Db }) {
       is_cross_repo: gh.isCrossRepository ? 1 : 0,
       is_draft: gh.isDraft ? 1 : 0,
       gh_updated_at: gh.updatedAt,
-      check_state: buildState(gh, buildRules(gh.repository.nameWithOwner)),
+      check_state: role.checkState ? await role.checkState(gh, known, checks) : checks,
       ...role.pollFields(gh, known, inReviewSearch),
     };
     let prev = known;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkTask, hasProse, parseTasks, taskKeys } from '../server/checklist.ts';
+import { checkTask, hasOpenTask, hasProse, parseTasks, taskKeys } from '../server/checklist.ts';
 
 test('finds checked and unchecked task lines outside code blocks', () => {
   const body = '- [ ] update `README.md`\r\n* [x] done\n+ [ ] third\n```\n- [ ] in code\n```\n- [] not a task\n> - [ ] quoted';
@@ -13,6 +13,12 @@ test('finds checked and unchecked task lines outside code blocks', () => {
       ['quoted', false],
     ],
   );
+});
+
+test('a body has an open task only with an unchecked line outside code blocks', () => {
+  assert.equal(hasOpenTask('- [x] a\n- [ ] b'), true);
+  assert.equal(hasOpenTask('- [x] a\n```\n- [ ] in code\n```'), false);
+  assert.equal(hasOpenTask('No tasks.'), false);
 });
 
 test('a body of only checklist lines has no prose', () => {

@@ -170,6 +170,11 @@ test('the build state counts every check alike, apart from ignored ones that are
     'without the ignore list the task list holds the build back',
   );
   assert.equal(buildState({ commits: { nodes: [{ commit: { oid: 'a', statusCheckRollup: null } }] } } as never, rules), 'NONE');
+  const withoutIgnored = { ...rules, withoutIgnoredFailures: true };
+  const taskListFailed = done('task-list-completed', 'FAILURE');
+  assert.equal(buildState(pr(build, taskListFailed), withoutIgnored), 'SUCCESS', 'a failure my task alone causes does not count');
+  assert.equal(buildState(pr(taskListFailed), withoutIgnored), 'NONE');
+  assert.equal(buildState(pr(done('build', 'FAILURE'), taskListFailed), withoutIgnored), 'FAILURE', 'other failures still count');
 });
 
 test('the build is green only after the minimum number of successful checks', () => {

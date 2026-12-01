@@ -1,6 +1,6 @@
 import type { AgentTool, ToolContext } from '../agent-tools.ts';
 import type { Db } from '../db.ts';
-import type { GhPr } from '../github.ts';
+import type { BuildState, GhPr } from '../github.ts';
 import type { FindingView, Group, Pr, PrFields, PrState, ReviewThreadView, RoleName, RoleSummary, WorkItem, WorkKind } from '../model.ts';
 
 /** What decides whether queued work may run; `review_without_build` is null on my own PRs. */
@@ -58,6 +58,8 @@ export interface Role<P extends Pr = Pr, S = unknown> {
   // --- Poll ---
   /** Columns of the role taken from GitHub on every poll. `known` is the row before, if any. */
   pollFields(gh: GhPr, known: P | undefined, inReviewSearch: boolean): Partial<PrFields>;
+  /** The build state to keep, given the one computed from the checks; for a failure that only a task of mine causes. */
+  checkState?(gh: GhPr, known: P | undefined, state: BuildState): Promise<BuildState>;
   /** A PR seen for the first time. */
   created?(db: Db, pr: P): void;
   /**

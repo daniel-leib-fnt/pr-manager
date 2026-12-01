@@ -82,6 +82,10 @@ export interface ReviewFields {
   head_seen_at: string | null;
   /** 1 when I started the review of the current head without a build; a new head resets it. */
   review_without_build: number;
+  /** GitHub id of my "Review in progress" task comment on this PR; null when there is none. */
+  review_task_id: number | null;
+  /** 1 while the box of my "Review in progress" task is open. */
+  review_task_open: number;
 }
 
 export type OwnPr = PrBase & OwnFields & { role: 'own' };

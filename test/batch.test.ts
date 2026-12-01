@@ -17,7 +17,7 @@ import {
   shouldResolve,
 } from '../server/batch.ts';
 import type { Comment, OwnPr, Question, ReviewState, SelfReviewResult, WorkItem } from '../server/model.ts';
-import { reReviewReason } from '../server/roles/review.ts';
+import { onlyMyTaskOpen, reReviewReason, reviewTask } from '../server/roles/review.ts';
 
 const comment = (over: Partial<Comment>): Comment => ({
   id: 1,
@@ -159,6 +159,28 @@ test('a new review starts on a re-request, and on a push only while my draft ans
   assert.equal(reReviewReason(prev('none', 1), true, 'a2'), null, 'the first review has its own trigger');
 });
 
+test('my review task is open while something waits for me and done once I submitted and answered everything', () => {
+  assert.equal(reviewTask('draft', 0), 'open');
+  assert.equal(reviewTask('submitted', 1), 'open', 'a question reopens it');
+  assert.equal(reviewTask('none', 1), 'open');
+  assert.equal(reviewTask('draft', 1), 'open');
+  assert.equal(reviewTask('submitted', 0), 'done');
+  assert.equal(reviewTask('none', 0), null, 'while the agent writes a draft, the task stays as it is');
+});
+
+test('a failing task list is my doing alone only when no other task line is open', () => {
+  const detail = (body: string, comments: [number, string][], reviews: string[] = []) => ({
+    body,
+    comments: { nodes: comments.map(([databaseId, b]) => ({ databaseId, body: b })) },
+    reviews: { nodes: reviews.map((b) => ({ body: b })) },
+  });
+  const mine: [number, string] = [7, '* [ ] Review in progress'];
+  assert.equal(onlyMyTaskOpen(detail('Fixes it.\n- [x] tests', [mine]) as never, 7), true);
+  assert.equal(onlyMyTaskOpen(detail('- [ ] update docs', [mine]) as never, 7), false, 'an open task in the description');
+  assert.equal(onlyMyTaskOpen(detail('', [mine, [8, '- [ ] Review in progress']]) as never, 7), false, "a colleague's task");
+  assert.equal(onlyMyTaskOpen(detail('', [mine], ['- [ ] squash the commits']) as never, 7), false, 'an open task in a review');
+});
+
 test('a withdrawn question does not keep the batch open', () => {
   assert.equal(batchStatus([comment({ state: 'fixed' })], [question('withdrawn')], []), 'closable');
 });
@@ -172,6 +194,11 @@ test("small changes are always the agent's to decide, anything above only within
   assert.equal(mayDecide('contained', 'low', limits), false);
   assert.equal(mayDecide('structural', 'high', limits), false);
   assert.equal(mayDecide('contained', 'high', { contained: 'never', structural: 'never' }), false, 'the default allows nothing new');
+});
+
+test('a matter of opinion always waits for me, however small', () => {
+  assert.equal(mayDecide('local', 'high', limits, true), false);
+  assert.equal(mayDecide('contained', 'high', { contained: 'low', structural: 'low' }, true), false);
 });
 
 test('a batch is autonomous only when I submitted none of its pending items', () => {
@@ -222,16 +249,19 @@ test('active days count the days that began after the start, on active days only
   assert.equal(activeDaysBetween(at('2026-11-27T16:00'), at('2026-11-30T08:00'), []), 3, 'without active days every day counts');
 });
 
-test('the final review lists only pushed changes the agent decided alone', () => {
-  const agent = comment({ id: 1, state: 'fixed', by_agent: 1 });
-  const auto = comment({ id: 2, kind: 'ci', state: 'fixed', auto: 1 });
-  const mine = comment({ id: 3, state: 'fixed' });
-  const reply = comment({ id: 4, state: 'fixed', by_agent: 1, clarify: 1 });
-  const skipped = comment({ id: 5, state: 'skipped', by_agent: 1 });
-  const done = comment({ id: 6, state: 'done', by_agent: 1 });
-  const selfReview = comment({ id: 7, kind: 'self_review', state: 'fixed', by_agent: 1 });
+test('the final review lists only pushed review changes above local that the agent decided alone', () => {
+  const contained = comment({ id: 1, state: 'fixed', by_agent: 1, risk: 'contained' });
+  const structural = comment({ id: 2, kind: 'issue_comment', state: 'fixed', by_agent: 1, risk: 'structural' });
+  const local = comment({ id: 3, state: 'fixed', by_agent: 1, risk: 'local' });
+  const unrated = comment({ id: 4, state: 'fixed', by_agent: 1 });
+  const ci = comment({ id: 5, kind: 'ci', state: 'fixed', auto: 1, risk: 'contained' });
+  const conflict = comment({ id: 6, kind: 'conflict', state: 'fixed', by_agent: 1, risk: 'contained' });
+  const mine = comment({ id: 7, state: 'fixed', risk: 'contained' });
+  const reply = comment({ id: 8, state: 'fixed', by_agent: 1, clarify: 1, risk: 'contained' });
+  const skipped = comment({ id: 9, state: 'skipped', by_agent: 1, risk: 'contained' });
+  const selfReview = comment({ id: 10, kind: 'self_review', state: 'fixed', by_agent: 1, risk: 'contained' });
   assert.deepEqual(
-    finalReviewItems([agent, auto, mine, reply, skipped, done, selfReview]).map((c) => c.id),
+    finalReviewItems([contained, structural, local, unrated, ci, conflict, mine, reply, skipped, selfReview]).map((c) => c.id),
     [1, 2],
   );
 });
@@ -258,8 +288,6 @@ test('a final-review line is one line with its source, change, rating and commit
       '(contained, medium confidence: Stays inside the topic.) [abcdef0](https://github.com/o/r/pull/7/commits/abcdef0123456789)',
     ),
   );
-  const ci = finalReviewBullet(pr, comment({ kind: 'ci', state: 'fixed', auto: 1, author: 'ci', note: '[]' }), sha);
-  assert.ok(ci.startsWith('* CI failure: fixed directly (local) '), ci);
 });
 
 test('a final review is open while its first line is an unticked box of mine', () => {

@@ -89,7 +89,7 @@ in
         them until reset there. Keys: pollIntervalMinutes, pollDays (0 = Sunday), pollFromHour,
         pollToHour, ownQuery, reviewQuery, reviewedQuery, excludedRepos, ignoredChecks, minSuccessfulChecks,
         minSuccessfulChecksPerRepo ({ "owner/repo" = 3; }), reviewWaitForGreenBuild,
-        autoFollowupOnReRequest, reviewGuidelines, smallChangeRubric, maxCiAttempts,
+        reviewInProgressTask, autoFollowupOnReRequest, reviewGuidelines, smallChangeRubric, maxCiAttempts,
         batchQuietMinutes, waitingNudgeDays, resolveThreads ("fixed_and_skipped_with_reason",
         "fixed", "never"), replyHeader ({viewer} is replaced), autoRemoveMergedWorktrees, autonomy,
         autonomyContained and autonomyStructural ("never", "high", "medium", "low"),

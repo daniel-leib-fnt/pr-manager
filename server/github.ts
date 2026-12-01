@@ -143,6 +143,8 @@ export interface BuildRules {
   ignored: string[];
   /** How many checks that are not ignored must have succeeded before the build is green. */
   minSuccessful: number;
+  /** True: a failed ignored check does not count either, for a failure that only a task of mine causes. */
+  withoutIgnoredFailures?: boolean;
 }
 
 /**
@@ -157,9 +159,10 @@ export interface BuildRules {
  */
 export function buildState(pr: GhPr, rules: BuildRules): BuildState {
   const relevant = checks(pr).filter((c) => !rules.ignored.includes(c.name ?? c.context ?? ''));
-  if (!relevant.length) return failedChecks(pr).length ? 'FAILURE' : 'NONE';
+  const failed = rules.withoutIgnoredFailures ? relevant.filter(isFailed) : failedChecks(pr);
+  if (!relevant.length) return failed.length ? 'FAILURE' : 'NONE';
   if (!relevant.every(isComplete)) return 'PENDING';
-  if (failedChecks(pr).length) return 'FAILURE';
+  if (failed.length) return 'FAILURE';
   if (relevant.every((c) => outcome(c) === 'SKIPPED' || outcome(c) === 'NEUTRAL')) return 'NONE';
   const succeeded = relevant.filter((c) => outcome(c) === 'SUCCESS').length;
   return relevant.every((c) => PASSED.has(outcome(c) ?? '')) && succeeded >= rules.minSuccessful ? 'SUCCESS' : 'PENDING';

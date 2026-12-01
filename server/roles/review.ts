@@ -1,12 +1,13 @@
 import { botBody } from '../bot-comment.ts';
+import { hasOpenTask } from '../checklist.ts';
 import { type Db, now } from '../db.ts';
 import { commentExcerpt, excerpt } from '../excerpt.ts';
 import { git, sync } from '../git.ts';
-import { type GhPrDetail, draftThreads, findingUrl, prDetail, resolveThread, rest, viewer } from '../github.ts';
-import type { ReviewPr, ReviewThread, Verdict, WorkKind } from '../model.ts';
+import { type GhPrDetail, GithubError, buildState, draftThreads, findingUrl, prDetail, resolveThread, rest, viewer } from '../github.ts';
+import type { ReviewPr, ReviewState, ReviewThread, Verdict, WorkKind } from '../model.ts';
 import { notify } from '../notify.ts';
 import { discard, prName, prUrl } from '../prs.ts';
-import { setting, workflowPrompt } from '../settings.ts';
+import { buildRules, setting, workflowPrompt } from '../settings.ts';
 import { changed, errorMessage } from '../util.ts';
 import { type PreviousDraft, reviewTools } from './review-tools.ts';
 import type { Role, RunGate } from './role.ts';
@@ -51,6 +52,54 @@ export function reReviewReason(
 export function enqueueReReview(db: Db, pr: ReviewPr, reason?: 'reRequested' | 'pushed') {
   db.enqueue(pr.id, pr.reviewed_sha ? 'followup_review' : 'review', reason ? { [reason]: true } : undefined);
   changed(pr.id);
+}
+
+// --- My "Review in progress" task: a task line that keeps the PR from being merged while my review is open ---
+
+const REVIEW_TASK = 'Review in progress';
+const reviewTaskBody = (done: boolean) => `* [${done ? 'x' : ' '}] ${REVIEW_TASK}`;
+
+/**
+ * What my task shows: open while a review draft or a question of the agent waits for me, done once I
+ * submitted the review and answered every question. null leaves it as it is, for example while the agent
+ * writes a draft.
+ */
+export function reviewTask(state: ReviewState, openQuestions: number): 'open' | 'done' | null {
+  if (state === 'draft' || openQuestions > 0) return 'open';
+  return state === 'submitted' ? 'done' : null;
+}
+
+/** Whether my task comment holds the only open task line on the PR, so that a failing task-list check is my doing alone. */
+export function onlyMyTaskOpen(d: Pick<GhPrDetail, 'body' | 'comments' | 'reviews'>, taskId: number): boolean {
+  const others = [
+    d.body,
+    ...d.comments.nodes.filter((c) => c.databaseId !== taskId).map((c) => c.body),
+    ...d.reviews.nodes.map((r) => r.body),
+  ];
+  return !others.some((body) => hasOpenTask(body ?? ''));
+}
+
+/** Opens, ticks or posts my task on GitHub as `reviewTask` says. A task deleted on GitHub is posted again when it opens next. */
+async function updateReviewTask(db: Db, pr: ReviewPr) {
+  const want = reviewTask(pr.review_state, db.questions(pr.id).filter((q) => q.state === 'open').length);
+  if (!want || (want === 'open' && (!setting('reviewInProgressTask') || pr.ignored))) return;
+  const open = want === 'open';
+  if (!!pr.review_task_open === open && (pr.review_task_id || !open)) return;
+  try {
+    let id = pr.review_task_id;
+    if (id) {
+      await rest('PATCH', `/repos/${pr.repo}/issues/comments/${id}`, { body: reviewTaskBody(!open) }).catch((e) => {
+        if (!(e instanceof GithubError && e.status === 404)) throw e;
+        id = null;
+      });
+    }
+    if (!id && open)
+      id = (await rest<{ id: number }>('POST', `/repos/${pr.repo}/issues/${pr.number}/comments`, { body: reviewTaskBody(false) })).id;
+    db.updatePr(pr.id, { review_task_id: id, review_task_open: open && id ? 1 : 0 });
+    changed(pr.id);
+  } catch (e) {
+    console.warn(`review task on ${prName(pr)}: ${errorMessage(e)}`);
+  }
 }
 
 export interface ReviewInput {
@@ -98,6 +147,7 @@ export async function submitReview(db: Db, pr: ReviewPr, input: ReviewInput) {
       review_out_of_date: commit === pr.head_sha ? 0 : 1,
     });
   });
+  await updateReviewTask(db, db.pr(pr.id) as ReviewPr);
   changed(pr.id);
 }
 
@@ -144,6 +194,7 @@ async function adoptReview(db: Db, pr: ReviewPr, me: string) {
     });
   });
   await checkReviewOutOfDate(db, db.pr(pr.id) as ReviewPr, me, d);
+  await updateReviewTask(db, db.pr(pr.id) as ReviewPr);
   changed(pr.id);
 }
 
@@ -183,6 +234,19 @@ export const review: Role<ReviewPr, ReviewRun> = {
       // Starting without a build holds for the head I decided on; a new head may bring a build.
       ...(known && moved ? { review_without_build: 0 } : {}),
     };
+  },
+
+  // My open task fails the task-list check; when no other task is open, the build is what the other checks say.
+  async checkState(gh, known, state) {
+    if (state !== 'FAILURE' || !known?.review_task_open || !known.review_task_id) return state;
+    const without = buildState(gh, { ...buildRules(known.repo), withoutIgnoredFailures: true });
+    if (without === 'FAILURE') return state;
+    try {
+      return onlyMyTaskOpen(await prDetail(known.repo, known.number), known.review_task_id) ? without : state;
+    } catch (e) {
+      console.warn(`open tasks of ${prName(known)}: ${errorMessage(e)}`);
+      return state;
+    }
   },
 
   // Outside the review search, a PR without a review of mine from the dashboard may still have one from GitHub.
@@ -310,10 +374,11 @@ export const review: Role<ReviewPr, ReviewRun> = {
     if (drafted) {
       db.updatePr(pr.id, { review_state: 'draft' });
       if (!pr.ignored) notify('review_draft', `Review draft ready: ${prName(pr)}`, pr.title, prUrl(pr));
-      return;
+    } else {
+      const waiting = db.questions(pr.id).filter((q) => q.state === 'open').length;
+      if (waiting) notify('input', `Input needed: ${prName(pr)}`, `${waiting} item(s) wait for you: ${pr.title}`, prUrl(pr));
     }
-    const waiting = db.questions(pr.id).filter((q) => q.state === 'open').length;
-    if (waiting) notify('input', `Input needed: ${prName(pr)}`, `${waiting} item(s) wait for you: ${pr.title}`, prUrl(pr));
+    await updateReviewTask(db, db.pr(pr.id) as ReviewPr);
   },
 
   needsMe: (_db, pr) => pr.review_state === 'draft' || noBuild(pr),
