@@ -26,6 +26,9 @@ export function parseTasks(body: string): Task[] {
 
 export const hasTasks = (body: string) => parseTasks(body).length > 0;
 
+/** Whether the body has a task line that is not checked yet. */
+export const hasOpenTask = (body: string) => parseTasks(body).some((t) => !t.checked);
+
 /** Whether the body has text besides its task lines; only then does a checked box get a reply as well. */
 export function hasProse(body: string): boolean {
   const taskLines = new Set(parseTasks(body).map((t) => t.line));

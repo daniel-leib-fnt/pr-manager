@@ -17,7 +17,7 @@ import {
   shouldResolve,
 } from '../server/batch.ts';
 import type { Comment, OwnPr, Question, ReviewState, SelfReviewResult, WorkItem } from '../server/model.ts';
-import { reReviewReason } from '../server/roles/review.ts';
+import { onlyMyTaskOpen, reReviewReason, reviewTask } from '../server/roles/review.ts';
 
 const comment = (over: Partial<Comment>): Comment => ({
   id: 1,
@@ -157,6 +157,28 @@ test('a new review starts on a re-request, and on a push only while my draft ans
   assert.equal(reReviewReason(prev('submitted', 0), false, 'a2'), null, 'a push after a submitted review starts nothing');
   assert.equal(reReviewReason(prev('draft', 0), false, 'a2'), null, 'a draft without a request is not renewed');
   assert.equal(reReviewReason(prev('none', 1), true, 'a2'), null, 'the first review has its own trigger');
+});
+
+test('my review task is open while something waits for me and done once I submitted and answered everything', () => {
+  assert.equal(reviewTask('draft', 0), 'open');
+  assert.equal(reviewTask('submitted', 1), 'open', 'a question reopens it');
+  assert.equal(reviewTask('none', 1), 'open');
+  assert.equal(reviewTask('draft', 1), 'open');
+  assert.equal(reviewTask('submitted', 0), 'done');
+  assert.equal(reviewTask('none', 0), null, 'while the agent writes a draft, the task stays as it is');
+});
+
+test('a failing task list is my doing alone only when no other task line is open', () => {
+  const detail = (body: string, comments: [number, string][], reviews: string[] = []) => ({
+    body,
+    comments: { nodes: comments.map(([databaseId, b]) => ({ databaseId, body: b })) },
+    reviews: { nodes: reviews.map((b) => ({ body: b })) },
+  });
+  const mine: [number, string] = [7, '* [ ] Review in progress'];
+  assert.equal(onlyMyTaskOpen(detail('Fixes it.\n- [x] tests', [mine]) as never, 7), true);
+  assert.equal(onlyMyTaskOpen(detail('- [ ] update docs', [mine]) as never, 7), false, 'an open task in the description');
+  assert.equal(onlyMyTaskOpen(detail('', [mine, [8, '- [ ] Review in progress']]) as never, 7), false, "a colleague's task");
+  assert.equal(onlyMyTaskOpen(detail('', [mine], ['- [ ] squash the commits']) as never, 7), false, 'an open task in a review');
 });
 
 test('a withdrawn question does not keep the batch open', () => {
