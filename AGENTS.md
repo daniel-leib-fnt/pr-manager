@@ -85,7 +85,7 @@ State machines and their meaning are documented next to the types in `server/mod
 
 ## Rules
 
-- **Erasable TypeScript only** (`erasableSyntaxOnly`): no `enum`, `namespace`, parameter properties. Relative imports end in `.ts`.
+- **Erasable TypeScript only** (`erasableSyntaxOnly`): no `enum`, `namespace`, parameter properties. Relative imports in `server/` and `test/` end in `.ts`; in `web/` they have no suffix, because its tsconfig does not allow `.ts` extensions.
 - **Agents never get credentials.** Every GitHub write and every push lives in `roles/own-batch.ts`, `roles/review.ts` or `git.ts` and runs in the daemon. Do not add network paths for agents; keep `agentEnv` and `DENY` in `runner.ts` intact.
 - **New setting:** add it to `DEFS` in `settings.ts`, add the key to the `settings` description in `nix/module.nix`, and mention it in the README configuration list.
 - **New DB column:** add it to the `CREATE TABLE` of the table it belongs to (base or role), to `ADDED_COLUMNS` in `db.ts`, to the row interface in `model.ts`, and for a role table to its column list (`OWN_COLUMNS`, `REVIEW_COLUMNS`). The web app gets the type through `model.ts`.
@@ -99,5 +99,6 @@ State machines and their meaning are documented next to the types in `server/mod
 ## Commits
 
 - Conventional Commits, scope optional: `feat:`, `fix:`, `fix(module):`, `feat(web):`, `chore:`. Subject in plain language describing user-visible behavior.
+- Personal repository: changes made in an interactive session are committed directly to `main`, without a pull request. Cards of the wiki todo agent still arrive as draft pull requests from their worktree.
 - Linear history on `main`, no merge commits.
 - Update README.md in the same commit when user-visible behavior changes.
