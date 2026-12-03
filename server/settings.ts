@@ -301,10 +301,10 @@ export const DEFS = {
   allowedTools: def({
     group: 'Agent',
     label: 'Allowed tools',
-    help: 'One Claude Code permission rule per line. Pushing, gh, curl and wget stay denied regardless, and agents never get GitHub credentials.',
+    help: 'One Claude Code permission rule per line. WebFetch lets agents read pages linked in comments. Pushing, gh, curl and wget stay denied regardless, and agents never get GitHub credentials.',
     type: 'list',
     schema: z.array(z.string().min(1)),
-    default: ['Read', 'Glob', 'Grep', 'TodoWrite', 'Bash(git *)', 'Bash(./gradlew *)', 'Bash(pnpm *)', 'Bash(nix develop *)'],
+    default: ['Read', 'Glob', 'Grep', 'TodoWrite', 'Bash(git *)', 'Bash(./gradlew *)', 'Bash(pnpm *)', 'Bash(nix develop *)', 'WebFetch'],
   }),
   maxParallelSessions: def({
     group: 'Agent',
