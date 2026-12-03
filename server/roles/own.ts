@@ -380,7 +380,7 @@ export const own: Role<OwnPr, OwnRun> = {
     autonomy: setting('autonomy'),
   }),
 
-  detail: () => ({ findings: [], threads: [] }),
+  detail: async () => ({ findings: [], threads: [] }),
 
   routes: {
     'POST submit': ({ db, pr, body }) => void submitDecisions(db, pr, body as SubmitInput),

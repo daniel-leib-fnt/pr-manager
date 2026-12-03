@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { commentExcerpt, cut, excerpt, fromHunk } from '../server/excerpt.ts';
+import { commentExcerpts, cut, excerpt, fromHunk } from '../server/excerpt.ts';
 
 const file = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].join('\n');
 
@@ -31,9 +35,23 @@ test('a hunk ending in a removed line gives the old side', () => {
   assert.deepEqual(fromHunk(hunk), { start: 10, line: 11, text: 'a\nb' });
 });
 
-test('an outdated comment takes the hunk, not the current file', () => {
+test('an outdated comment takes the hunk, not the current file', async () => {
   const hunk = ['@@ -1,1 +1,1 @@', '-old', '+new'].join('\n');
   const c = { path: 'x.ts', line: 1, outdated: 1, diff_hunk: hunk };
-  assert.deepEqual(commentExcerpt('/tmp/wt', c), { start: 1, line: 1, text: 'new' });
-  assert.deepEqual(commentExcerpt(null, { ...c, outdated: 0 }), { start: 1, line: 1, text: 'new' });
+  assert.deepEqual(await commentExcerpts('/tmp/wt', 'HEAD', [c]), [{ start: 1, line: 1, text: 'new' }]);
+  assert.deepEqual(await commentExcerpts(null, 'HEAD', [{ ...c, outdated: 0 }]), [{ start: 1, line: 1, text: 'new' }]);
+});
+
+test('a comment line refers to the PR head, not to the worktree with unpushed agent changes', async () => {
+  const wt = mkdtempSync(join(tmpdir(), 'pr-manager-excerpt-'));
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: wt, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  writeFileSync(join(wt, 'x.ts'), 'a\nb\nc\n');
+  git('add', 'x.ts');
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'head');
+  const head = git('rev-parse', 'HEAD');
+  writeFileSync(join(wt, 'x.ts'), 'new\na\nb\nc\n');
+  const c = { path: 'x.ts', line: 2, outdated: 0, diff_hunk: null };
+  assert.deepEqual(await commentExcerpts(wt, head, [c]), [{ start: 1, line: 2, text: 'a\nb\nc\n' }]);
+  assert.deepEqual(await commentExcerpts(wt, '0'.repeat(40), [c]), [null]);
 });

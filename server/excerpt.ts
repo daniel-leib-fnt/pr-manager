@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { Excerpt } from './model.ts';
+import { run } from './util.ts';
 
 /** The lines around `line` (1-based), or null when the file has no such line. */
 export function cut(content: string, line: number, around = 3): Excerpt | null {
@@ -38,13 +39,30 @@ export function fromHunk(hunk: string, before = 6): Excerpt | null {
 }
 
 /**
- * The excerpt for a review comment: the current file from the worktree, or the hunk GitHub kept when the
- * worktree cannot provide it or the thread is outdated, since the current file no longer holds the commented code.
+ * The excerpts for review comments. GitHub's line numbers refer to the PR head, so the file is read at `head` from
+ * the worktree, not from its working tree, which may already hold the agent's unpushed changes. The hunk GitHub kept
+ * stands in when the thread is outdated, since the head no longer holds the commented code, or when git cannot
+ * provide the file, e.g. before the worktree fetched a new head.
  */
-export function commentExcerpt(
+export async function commentExcerpts(
   worktree: string | null,
-  c: { path: string | null; line: number | null; outdated: number; diff_hunk: string | null },
-): Excerpt | null {
-  const fromWorktree = c.outdated ? null : excerpt(worktree, c.path, c.line);
-  return fromWorktree ?? (c.diff_hunk ? fromHunk(c.diff_hunk) : null);
+  head: string,
+  cs: { path: string | null; line: number | null; outdated: number; diff_hunk: string | null }[],
+): Promise<(Excerpt | null)[]> {
+  const files = new Map<string, Promise<string | null>>();
+  const read = (wt: string, path: string) => {
+    if (!files.has(path))
+      files.set(
+        path,
+        run('git', ['show', `${head}:${path}`], { cwd: wt }).catch(() => null),
+      );
+    return files.get(path)!;
+  };
+  return Promise.all(
+    cs.map(async (c) => {
+      const content = !c.outdated && worktree && c.path && c.line ? await read(worktree, c.path) : null;
+      const fromHead = content === null ? null : cut(content, c.line!);
+      return fromHead ?? (c.diff_hunk ? fromHunk(c.diff_hunk) : null);
+    }),
+  );
 }
