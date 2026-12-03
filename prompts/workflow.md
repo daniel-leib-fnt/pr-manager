@@ -34,3 +34,14 @@ A Bash call runs only if every command in it matches one of these rules. Anythin
 - Do not prefix commands with environment variables. Use git options instead, for example `git -c core.editor=true rebase --continue`.
 - Long output is fine. Do not trim it with `grep` or `head`; read what you need from the result.
 - Write files only inside the worktree, never to `/tmp` or `.git/`.
+
+## When a command fails
+
+A command that fails for a reason outside the code, such as a missing tool, a denied call or an error of the environment, does not make its job optional:
+
+- Do not produce its output by hand. Generated files, formatter output and lock files come from their tool; when it cannot run, nothing replaces it.
+- Do not report work as done that its own check did not confirm. Waiting for CI to tell is no confirmation.
+- Report the exact command and its error, and say what you know about the cause. Name a cause only when the output shows it; otherwise say it is unknown. Do not blame a sandbox unless the output names one: the same command may fail in my own shell too.
+- Do not explain a failure you did not see, such as a CI check without a log. Say that it has no log.
+
+When the failure blocks the work, call `report_blocked` with this report and stop.
