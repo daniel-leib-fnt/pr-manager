@@ -1,7 +1,7 @@
 import { botBody } from '../bot-comment.ts';
 import { hasOpenTask } from '../checklist.ts';
 import { type Db, now } from '../db.ts';
-import { commentExcerpt, excerpt } from '../excerpt.ts';
+import { commentExcerpts, excerpt } from '../excerpt.ts';
 import { git, sync } from '../git.ts';
 import { type GhPrDetail, GithubError, buildState, draftThreads, findingUrl, prDetail, resolveThread, rest, viewer } from '../github.ts';
 import type { ReviewPr, ReviewState, ReviewThread, Verdict, WorkKind } from '../model.ts';
@@ -396,11 +396,12 @@ export const review: Role<ReviewPr, ReviewRun> = {
     autonomy: false,
   }),
 
-  detail(db, pr) {
+  async detail(db, pr) {
     const threads = JSON.parse(pr.review_threads ?? '[]') as ReviewThread[];
+    const excerpts = await commentExcerpts(pr.worktree, pr.head_sha, threads);
     return {
       findings: db.findings(pr.id).map((f) => ({ ...f, url: findingUrl(pr, f), excerpt: excerpt(pr.worktree, f.path, f.line) })),
-      threads: threads.map(({ diff_hunk, ...t }) => ({ ...t, excerpt: commentExcerpt(pr.worktree, { ...t, diff_hunk }) })),
+      threads: threads.map(({ diff_hunk: _, ...t }, i) => ({ ...t, excerpt: excerpts[i] })),
     };
   },
 

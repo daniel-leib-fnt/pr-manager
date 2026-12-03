@@ -103,7 +103,7 @@ export interface Role<P extends Pr = Pr, S = unknown> {
   /** The group of a PR that neither waits for me nor has runnable work. */
   idleGroup(db: Db, pr: P): Group;
   summary(db: Db, pr: P): RoleSummary;
-  detail(db: Db, pr: P): { findings: FindingView[]; threads: ReviewThreadView[] };
+  detail(db: Db, pr: P): Promise<{ findings: FindingView[]; threads: ReviewThreadView[] }>;
   /** Actions of this role, keyed like `POST submit`; they win over the common ones of the same key. */
   routes: Record<string, Route<P>>;
 }

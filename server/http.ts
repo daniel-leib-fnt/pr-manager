@@ -4,7 +4,7 @@ import { extname, join, normalize } from 'node:path';
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { config } from './config.ts';
 import type { Db } from './db.ts';
-import { commentExcerpt } from './excerpt.ts';
+import { commentExcerpts } from './excerpt.ts';
 import type { Group, Pr, PrDetail, PrSummary } from './model.ts';
 import type { Poller } from './poller.ts';
 import { resetSession, setPaused, settleFollowUp, submitAnswers, unblock } from './prs.ts';
@@ -86,14 +86,18 @@ function serveStatic(res: ServerResponse, urlPath: string) {
 export function createHttp({ db, poller, runner }: { db: Db; poller: Poller; runner: Runner }) {
   /** What every PR offers; a role adds its own actions and may replace one of these (`Role.routes`). */
   const common: Record<string, Route> = {
-    'GET ': ({ pr }): PrDetail => ({
-      pr: summary(db, pr, runner.isRunning(pr.id)),
-      comments: db.comments(pr.id).map((c) => ({ ...c, excerpt: commentExcerpt(pr.worktree, c) })),
-      questions: db.questions(pr.id),
-      followUps: db.followUps(pr.id),
-      ...roleOf(pr).detail(db, pr),
-      work: db.workItems(pr.id).slice(-30),
-    }),
+    'GET ': async ({ pr }): Promise<PrDetail> => {
+      const comments = db.comments(pr.id);
+      const excerpts = await commentExcerpts(pr.worktree, pr.head_sha, comments);
+      return {
+        pr: summary(db, pr, runner.isRunning(pr.id)),
+        comments: comments.map((c, i) => ({ ...c, excerpt: excerpts[i] })),
+        questions: db.questions(pr.id),
+        followUps: db.followUps(pr.id),
+        ...(await roleOf(pr).detail(db, pr)),
+        work: db.workItems(pr.id).slice(-30),
+      };
+    },
     'GET transcript': ({ pr }) => (pr.session_id ? getSessionMessages(pr.session_id, pr.worktree ? { dir: pr.worktree } : undefined) : []),
     'POST submit': ({ pr, body }) => void submitAnswers(db, pr, (body as { answers?: { id: number; answer: string }[] }).answers),
     'POST instruction': ({ pr, body }) => {
