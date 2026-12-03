@@ -83,6 +83,17 @@ A new kind of PR is a new `Role` implementation registered in `roles/index.ts`, 
 
 State machines and their meaning are documented next to the types in `server/model.ts`. Read them before changing a state transition.
 
+## Debugging an agent report
+
+When a dashboard message ("PR 63 reports: …") says a tool failed, a step was skipped or something was assumed, check it against the evidence before changing code. "PR 63" is the `prs.id` of the dashboard, not the GitHub number.
+
+1. Find the PR and its runs in the live database (`$XDG_STATE_HOME/pr-manager/pr-manager.db`, default `~/.local/state/pr-manager`). The daemon is running, so open it read-only. The dev shell has no `sqlite3`; use `node:sqlite`: `node -e "const d=new (require('node:sqlite').DatabaseSync)(process.argv[1],{readOnly:true});console.log(d.prepare(process.argv[2]).all())" <db> "<sql>"`. Useful: `pr_view` by `id` (repo, number, worktree, `session_id`, `check_state`), `work_items` by `pr_id` (kind, state, error, times), `comments` by `pr_id`, and the `kv` key `deniedTools` (tool calls the runner denied).
+2. Read the session transcript: `~/.claude/projects/<worktree path, every non-alphanumeric character replaced by ->/<session_id>.jsonl`. `grep` it for the error text to find the exact command and its full output; after a compaction, earlier context survives only in the summary ("This session is being continued").
+3. Read the daemon log: `journalctl --user -u pr-manager`. Session stderr is prefixed with `[owner/repo#number]`, denied tools are logged as `denied tool for …`.
+4. Reproduce the failing command yourself in the PR's worktree. If it fails the same way in an interactive shell, the cause is the host or the repository, not pr-manager: say so and leave the runner alone. Only a failure that needs the agent's environment (`agentEnv`, `DENY`, `allowedTools`, the service `PATH` from `systemctl --user show pr-manager -p Environment`) is a pr-manager bug. Agents tend to call every restriction "my sandbox"; that word is no diagnosis, the reproduction is.
+5. Check what the agent assumed or left to CI against the check runs and job logs of the PR head on GitHub.
+6. Judge the agent's reaction to the failure separately from its cause: a hand edit of generated files, `mark_fixed` on an unverified fix, or a guess presented as the cause are prompt problems (`prompts/*.md`, tool descriptions).
+
 ## Rules
 
 - **Erasable TypeScript only** (`erasableSyntaxOnly`): no `enum`, `namespace`, parameter properties. Relative imports in `server/` and `test/` end in `.ts`; in `web/` they have no suffix, because its tsconfig does not allow `.ts` extensions.
