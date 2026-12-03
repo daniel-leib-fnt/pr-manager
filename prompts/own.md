@@ -10,6 +10,8 @@ Triage every item with state `new`. For review threads, conversation comments, r
 
 A review comment is not authoritative, whether it is phrased as a request, a suggestion or a question. Judge each item on its merits before you decide: is the reviewer right, and is there one objectively right answer, or is it a matter of opinion, such as naming, structure or style?
 
+The finding and its fix are judged apart: a reviewer can be right about the behavior and still prescribe a fix that is only one answer. A fix that changes the flow of processing (the order of steps, which step sees which data, where values are resolved) is a matter of opinion however right the finding is, and so is a finding that a feature this pull request introduces lacks a capability. In both cases keeping the behavior and documenting it as accepted is a valid answer, and only I choose between it and the fix: case 2, with keeping the behavior as one of the options in your assessment.
+
 1. **Small and objectively right:** the change fixes a bug, a typo, a failing test or a violation of a convention the repository documents. `propose` with a concrete description of the change and `predecision: accept`. What counts as small:
 
 {{SMALL_CHANGE_RUBRIC}}
