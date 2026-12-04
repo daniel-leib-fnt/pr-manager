@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Last updated: 2026-11-27 | Last verified: 2026-11-27 -->
+<!-- Last updated: 2026-12-04 | Last verified: 2026-11-27 -->
 
 # AGENTS.md
 
@@ -25,6 +25,8 @@ All commands need the dev shell (Node 22, pnpm, claude-code). Prefix with `nix d
 | Nix package | `nix build` | minutes |
 
 CI ([.github/workflows/check.yml](.github/workflows/check.yml)) runs `pnpm check`, `pnpm test`, `pnpm format:check` (Prettier over the whole repository) and `nix build`, all through Nix, on push to `main` and on PRs. Before claiming done: `pnpm check && pnpm test`, `pnpm format`, plus the web typecheck when `web/` changed.
+
+A change to the server (such as a new setting like `autonomy`) shows in the running daemon and its UI only after `pr-manager-rebuild`, a host script outside the repository that builds, restarts the service and waits for port 8020.
 
 ## Architecture
 
@@ -75,6 +77,8 @@ A new kind of PR is a new `Role` implementation registered in `roles/index.ts`, 
 
 `prs` holds what every PR has; `own_prs` and `review_prs` hold the columns of one role, one row per PR of that role. Read PRs through `db.pr`, `db.prs` or `db.prsWhere` (the view `pr_view` joins the three), write them through `db.insertPr` and `db.updatePr`, which put each column into its table and throw on a column of the other role.
 
+The daemon migrates unattended on its first start. Before a migration that drops columns, write a copy with `VACUUM INTO` and test the migration against the old schema with sample rows.
+
 ## Flow
 
 1. Poller: search → upsert `prs` → `Role.reconcile` (what I did on GitHub directly, such as a review) → `Role.polled`. For my own PRs, `ingest` adds `comments` rows (kinds in `CommentKind`) and enqueues a `work_items` row; for reviews, a `review` item is enqueued.
@@ -94,7 +98,8 @@ When a dashboard message ("PR 63 reports: …") says a tool failed, a step was s
 3. Read the daemon log: `journalctl --user -u pr-manager`. Session stderr is prefixed with `[owner/repo#number]`, denied tools are logged as `denied tool for …`.
 4. Reproduce the failing command yourself in the PR's worktree. If it fails the same way in an interactive shell, the cause is the host or the repository, not pr-manager: say so and leave the runner alone. Only a failure that needs the agent's environment (`agentEnv`, `DENY`, `allowedTools`, the service `PATH` from `systemctl --user show pr-manager -p Environment`) is a pr-manager bug. Agents tend to call every restriction "my sandbox"; that word is no diagnosis, the reproduction is.
 5. Check what the agent assumed or left to CI against the check runs and job logs of the PR head on GitHub.
-6. Judge the agent's reaction to the failure separately from its cause: a hand edit of generated files, `mark_fixed` on an unverified fix, or a guess presented as the cause are prompt problems (`prompts/*.md`, tool descriptions).
+6. When investigating why a PR sits in "Needs me", read its open questions and follow-ups first, not only the tool error the agent repeats: the cause can be another one (skalos#5: an accepted suggestion contradicted ADR-065).
+7. Judge the agent's reaction to the failure separately from its cause: a hand edit of generated files, `mark_fixed` on an unverified fix, or a guess presented as the cause are prompt problems (`prompts/*.md`, tool descriptions).
 
 ## Rules
 
@@ -103,10 +108,18 @@ When a dashboard message ("PR 63 reports: …") says a tool failed, a step was s
 - **New setting:** add it to `DEFS` in `settings.ts`, add the key to the `settings` description in `nix/module.nix`, and mention it in the README configuration list.
 - **New DB column:** add it to the `CREATE TABLE` of the table it belongs to (base or role), to `ADDED_COLUMNS` in `db.ts`, to the row interface in `model.ts`, and for a role table to its column list (`OWN_COLUMNS`, `REVIEW_COLUMNS`). The web app gets the type through `model.ts`.
 - **Agent behavior:** change the prompt files (`workflow.md` for every session, `own.md` or `review.md` for one role), the MCP tool descriptions in `agent-tools.ts` and `roles/*-tools.ts`, or the per-run text in `Role.prompt`. The prompt speaks as the user ("I", "my PRs").
+- **Data for agents:** shorten, mark or adapt it only at read time in the agent-facing tool (`get_pr`), never in the storage path (poller, `comments.body`): persisting it loses the full text, changes the dashboard and leaves old rows inconsistent.
+- **Labels in agent-facing text:** a label the tool adds automatically stays neutral and says what the text is ("Bot status message"), with no triage hint such as "Usually no action needed", because a bot login such as `github-actions` can also post review threads with real findings.
+- **Recipes in prompts:** use only commands the default agent permissions allow (Bash only via `git *`, `./gradlew *`, `pnpm *`, `nix develop *`; file writes via Write and Edit). Agents have no `rm`; clean temporary files with `git clean -f -- <files>`.
+- **Language:** sessions load `settingSources: ['user', 'project']` (`server/runner.ts`), so a global user setting such as `language` overrides the role prompts. A prompt that must guarantee something says that it overrides user settings (the review summary on fntsoftware/skalos#3605 came out in German from an English prompt).
 - **Dependencies:** ask first. The Agent SDK `0.3.N` must match `claude-code` `2.1.N` of the pinned nixpkgs. Use pnpm only. `pnpm-workspace.yaml` holds the supply-chain rules (`minimumReleaseAge` of 7 days, install scripts only for `allowBuilds`); do not loosen them without asking. After changing dependencies, update both `fetchPnpmDeps` `hash` values in `nix/package.nix`.
 - **Tests:** pure functions and database transitions, `node:assert/strict`, `openDb(':memory:')` when a db is needed. No mocks of GitHub or the SDK; code that talks to them takes the fetched data as a parameter where it should be testable (`ingest`). `pnpm test:coverage` shows what the tests reach.
 - **Web styles:** a rule that styles only one component's own template goes into that component's `styles`; `web/src/styles.css` keeps tokens, base elements, the shell layout and every class used by more than one component (`.card`, `.tag`, `.dcard*`, buttons). Component styles are scoped per compound selector, so they do not reach into child components or the page around them (use `:host` for the host element) and gain specificity over global rules: before moving a rule, check that no global rule that wins today (such as `button:hover:not(:disabled)`) loses.
-- **PR page:** the status tiles show only states that change (each with its tone); a fact that stays the same for the PR, such as the author, goes into the Details panel (`components/details-panel.ts`).
+- **PR page:** the status tiles show only states that change; `tone` is a required field of `Tile` (`web/src/app/pr-view.ts`), so the type check enforces it. A fact that stays the same for the PR, such as the author, goes into the Details panel (`components/details-panel.ts`).
+- **Final-review tile** (`finalReviewTile` in `web/src/app/own-overview.ts`): own PRs get "Final review" with "Waiting for my tick" (tone `action`, links to the comment) or "Nothing to check" (tone `ok`). It shows only when `autonomy` is on or a final-review comment is still open, because an always visible tile is noise without `autonomy`; no count of items. pr-manager cannot tell a ticked comment from a missing one, so both show ok. The GitHub tile turns orange only through threads without a reply.
+- **Radii:** use `--radius` (8px, containers) and `--radius-sm` (4px, controls) from `web/src/styles.css`, not literal radii.
+- **NG0950:** in an Angular template, place a component whose `ng-template`s are read elsewhere before the sections that use them: required inputs are set when the component is processed, and earlier reads throw NG0950 (`web/src/app/pr-page.ts` carries the comment).
+- **UI-neutral refactorings:** compare screenshots before and after pixel by pixel, including dark mode and in-app PR switching; typecheck and build missed the NG0950 runtime error.
 - **Style:** match surrounding code; short JSDoc that explains why, not what. US English everywhere.
 
 ## Commits
@@ -114,4 +127,5 @@ When a dashboard message ("PR 63 reports: …") says a tool failed, a step was s
 - Conventional Commits, scope optional: `feat:`, `fix:`, `fix(module):`, `feat(web):`, `chore:`. Subject in plain language describing user-visible behavior.
 - Personal repository: changes made in an interactive session are committed directly to `main`, without a pull request. Cards of the wiki todo agent still arrive as draft pull requests from their worktree.
 - Linear history on `main`, no merge commits.
+- "Commit, push and rebuild": commit on `main` (no Jira footer), push to `origin/main` (ask first), then run `pr-manager-rebuild`. A change that belongs into an existing commit is amended or squashed into it.
 - Update README.md in the same commit when user-visible behavior changes.
