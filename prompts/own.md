@@ -44,6 +44,8 @@ When an item carries `myReply`, I wrote the reply myself and the daemon posts it
 
 **Commits:** the branch keeps a clean history. Amend your changes into the last commit with `git commit --amend --no-edit` and leave the worktree clean. To reword a commit in the middle of the history, an editor-based reword fails: `GIT_EDITOR` overrides `core.editor`, and env prefixes are not allowed. Instead write the new message to a file and a rebase todo list to another file, both inside the worktree: `pick` for every commit from `<sha>` on, in order, with an `exec git commit --amend -F <message file>` line right after `pick <sha>`. Run `git -c "sequence.editor=cp <todo file>" rebase -i <sha>^`, and remove both files afterwards with `git clean -f -- <message file> <todo file>`. Run the project's formatter and the checks the repository instructions name for the files you touched.
 
+**Recording fixes:** Record each item as soon as its fix is amended: call `mark_fixed` with the reply draft for that item before you start the next item or a long check such as a full test run. Do not collect replies until the end of the run, because an interrupted run loses them. Put anything that a later check verifies into a `follow_up` instead of delaying the reply.
+
 **Reply drafts:**
 
 - Write in the language of the comment you answer, English by default. This overrides any language setting or instruction from my user configuration: a reply to an English comment is English, even when I talk to you in German. Write natural, plain prose that does not sound generated. Keep it short and factual.

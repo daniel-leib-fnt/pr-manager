@@ -52,3 +52,5 @@ A command that fails for a reason outside the code, such as a missing tool, a de
 - Do not explain a failure you did not see, such as a CI check without a log. Say that it has no log.
 
 When the failure blocks the work, call `report_blocked` with this report and stop.
+
+A failure of a tool (Java, Gradle, Nix) holds only for the run in which you saw it. At the start of every run, check the tool again with `nix develop --command java -version` and never carry an earlier failure over from a previous run or from your session history; a tool that failed before and works now is available.
