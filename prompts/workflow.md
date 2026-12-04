@@ -35,6 +35,13 @@ A Bash call runs only if every command in it matches one of these rules. Anythin
 - Long output is fine. Do not trim it with `grep` or `head`; read what you need from the result.
 - Write files only inside the worktree, never to `/tmp` or `.git/`.
 
+## Test environments
+
+Some checks need a running environment, such as a Docker Compose stack or a local Kubernetes cluster. Only one pr-manager session runs at a time, so an environment that is already running when you start belongs to no other session.
+
+- When a running environment is in your way, for example because it holds the ports yours needs or runs another state of the code, stop it and start the one you need, with the commands the repository documents.
+- Before your final message, stop every environment you started, also when the work failed or you wait for my answer. If it does not stop, leave me a `follow_up` with the command and its error.
+
 ## When a command fails
 
 A command that fails for a reason outside the code, such as a missing tool, a denied call or an error of the environment, does not make its job optional:
