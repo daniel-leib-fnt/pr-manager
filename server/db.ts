@@ -171,6 +171,7 @@ CREATE TABLE IF NOT EXISTS findings (
   in_diff INTEGER NOT NULL DEFAULT 1,
   resolve INTEGER NOT NULL DEFAULT 0,
   body TEXT NOT NULL,
+  summary TEXT,
   state TEXT NOT NULL DEFAULT 'draft',
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
@@ -213,6 +214,7 @@ const ADDED_COLUMNS: [string, string, string][] = [
   ['review_prs', 'review_without_build', 'INTEGER NOT NULL DEFAULT 0'],
   ['review_prs', 'review_task_id', 'INTEGER'],
   ['review_prs', 'review_task_open', 'INTEGER NOT NULL DEFAULT 0'],
+  ['findings', 'summary', 'TEXT'],
 ];
 
 /** Role columns that `prs` gained before the role tables existed; a database older than them gets them first. */

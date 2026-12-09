@@ -14,6 +14,8 @@ import { nextStep } from './pr-view';
         <span class="tag small" [class]="pr().role">{{ pr().role === 'own' ? 'Mine' : 'Review' }}</span>
         @if (pr().blocked) {
           <span class="tag small bad">Blocked</span>
+        } @else if (pr().mergeBlocked) {
+          <span class="tag small bad" title="My Review in progress task holds the merge back">Blocked</span>
         }
         @if (pr().openTasks) {
           <span class="tag small warn" [title]="pr().openTasks + ' unchecked task lines'">Open Tasks</span>

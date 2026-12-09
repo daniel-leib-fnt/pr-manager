@@ -33,12 +33,12 @@ export function reviewTools(ctx: ToolContext<ReviewPr>, onDraft: () => void): Ag
   return [
     def(
       'add_review_finding',
-      'Adds a finding to the review draft, anchored to a line on the right side of the diff.',
-      { path: z.string(), line: z.number(), body: z.string() },
-      async ({ path, line, body }) => {
+      'Adds a finding to the review draft, anchored to a line on the right side of the diff. `summary` is one short line that names the problem without the reasoning; it shows on the PR before I submit the review.',
+      { path: z.string(), line: z.number(), summary: z.string(), body: z.string() },
+      async ({ path, line, summary, body }) => {
         lines ??= commentableLines(await prFiles(pr().repo, pr().number));
         const inDiff = lines.get(path)?.has(line) ?? false;
-        db.insert('findings', { pr_id: prId, kind: 'finding', path, line, body, in_diff: inDiff ? 1 : 0 });
+        db.insert('findings', { pr_id: prId, kind: 'finding', path, line, summary, body, in_diff: inDiff ? 1 : 0 });
         onDraft();
         return touched(ok(inDiff ? 'Finding added.' : 'Finding added; the line is outside the diff, so it goes into the review body.'));
       },

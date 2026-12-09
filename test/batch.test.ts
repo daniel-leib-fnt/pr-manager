@@ -17,7 +17,8 @@ import {
   shouldResolve,
 } from '../server/batch.ts';
 import type { Comment, OwnPr, Question, ReviewState, SelfReviewResult, WorkItem } from '../server/model.ts';
-import { onlyMyTaskOpen, reReviewReason, reviewTask } from '../server/roles/review.ts';
+import { parseTasks } from '../server/checklist.ts';
+import { onlyMyTaskOpen, reReviewReason, reviewTask, reviewTaskBody } from '../server/roles/review.ts';
 
 const comment = (over: Partial<Comment>): Comment => ({
   id: 1,
@@ -166,6 +167,18 @@ test('my review task is open while something waits for me and done once I submit
   assert.equal(reviewTask('draft', 1), 'open');
   assert.equal(reviewTask('submitted', 0), 'done');
   assert.equal(reviewTask('none', 0), null, 'while the agent writes a draft, the task stays as it is');
+});
+
+test('my open review task lists the findings under review, one line each, and the ticked one only the box', () => {
+  const findings = [
+    { path: 'src/a.ts', line: 3, summary: 'Leaks the\n  connection' },
+    { path: 'src/b.ts', line: 9, summary: null },
+  ];
+  const open = reviewTaskBody(false, findings);
+  assert.equal(open, '* [ ] Review in progress\n\nFindings under review:\n- `src/a.ts:3`: Leaks the connection\n- `src/b.ts:9`');
+  assert.equal(parseTasks(open).length, 1, 'the list adds no task line');
+  assert.equal(reviewTaskBody(false), '* [ ] Review in progress');
+  assert.equal(reviewTaskBody(true, findings), '* [x] Review in progress');
 });
 
 test('a failing task list is my doing alone only when no other task line is open', () => {

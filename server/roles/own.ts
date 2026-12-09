@@ -378,6 +378,7 @@ export const own: Role<OwnPr, OwnRun> = {
     nudge: nudgeDue(pr) && batchOf(db, pr) === 'none' && !pr.ready,
     openTasks: openTasks(db, pr),
     autonomy: setting('autonomy'),
+    mergeBlocked: false,
   }),
 
   detail: async () => ({ findings: [], threads: [] }),

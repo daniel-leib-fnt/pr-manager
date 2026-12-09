@@ -168,7 +168,7 @@ export const DEFS = {
   reviewInProgressTask: def({
     group: 'Reviews',
     label: 'Block the merge while my review is open',
-    help: 'Posts "* [ ] Review in progress" on a PR I review once a review draft or a question waits for me, ticks it when I submitted the review and answered every question, and unticks it when the next one waits. A task-list check such as task-list-completed then blocks the merge. The task alone does not turn the build red here.',
+    help: 'Posts "* [ ] Review in progress" on a PR I review once a review draft or a question waits for me, with the findings of the draft listed one line each, ticks it when I submitted the review and answered every question, and unticks it when the next one waits. A task-list check such as task-list-completed then blocks the merge. The task alone does not turn the build red here.',
     type: 'boolean',
     schema: z.boolean(),
     default: true,

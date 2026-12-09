@@ -4,7 +4,7 @@ import { type Db, now } from '../db.ts';
 import { commentExcerpts, excerpt } from '../excerpt.ts';
 import { git, sync } from '../git.ts';
 import { type GhPrDetail, GithubError, buildState, draftThreads, findingUrl, prDetail, resolveThread, rest, viewer } from '../github.ts';
-import type { ReviewPr, ReviewState, ReviewThread, Verdict, WorkKind } from '../model.ts';
+import type { Finding, ReviewPr, ReviewState, ReviewThread, Verdict, WorkKind } from '../model.ts';
 import { notify } from '../notify.ts';
 import { discard, prName, prUrl } from '../prs.ts';
 import { buildRules, setting, workflowPrompt } from '../settings.ts';
@@ -57,7 +57,18 @@ export function enqueueReReview(db: Db, pr: ReviewPr, reason?: 'reRequested' | '
 // --- My "Review in progress" task: a task line that keeps the PR from being merged while my review is open ---
 
 const REVIEW_TASK = 'Review in progress';
-const reviewTaskBody = (done: boolean) => `* [${done ? 'x' : ' '}] ${REVIEW_TASK}`;
+
+/**
+ * The body of my task. While it is open, it lists the findings of the draft I am checking, one line each,
+ * so the author sees early what is coming; once ticked, the findings are in the review itself.
+ */
+export function reviewTaskBody(done: boolean, findings: Pick<Finding, 'path' | 'line' | 'summary'>[] = []) {
+  const task = `* [${done ? 'x' : ' '}] ${REVIEW_TASK}`;
+  if (done || !findings.length) return task;
+  const item = (f: (typeof findings)[number]) =>
+    `- \`${f.path}:${f.line}\`${f.summary ? `: ${f.summary.replace(/\s+/g, ' ').trim()}` : ''}`;
+  return [task, '', 'Findings under review:', ...findings.map(item)].join('\n');
+}
 
 /**
  * What my task shows: open while a review draft or a question of the agent waits for me, done once I
@@ -79,23 +90,41 @@ export function onlyMyTaskOpen(d: Pick<GhPrDetail, 'body' | 'comments' | 'review
   return !others.some((body) => hasOpenTask(body ?? ''));
 }
 
-/** Opens, ticks or posts my task on GitHub as `reviewTask` says. A task deleted on GitHub is posted again when it opens next. */
+/**
+ * Opens, ticks or posts my task on GitHub as `reviewTask` says; an open task is rewritten on every call, so its
+ * list follows the draft. A task deleted on GitHub is posted again when it opens next.
+ */
 async function updateReviewTask(db: Db, pr: ReviewPr) {
   const want = reviewTask(pr.review_state, db.questions(pr.id).filter((q) => q.state === 'open').length);
   if (!want || (want === 'open' && (!setting('reviewInProgressTask') || pr.ignored))) return;
   const open = want === 'open';
-  if (!!pr.review_task_open === open && (pr.review_task_id || !open)) return;
+  if (!open && !pr.review_task_open) return;
+  const findings = open ? db.findings(pr.id).filter((f) => f.kind === 'finding' && f.state === 'draft') : [];
+  const body = reviewTaskBody(!open, findings);
   try {
     let id = pr.review_task_id;
     if (id) {
-      await rest('PATCH', `/repos/${pr.repo}/issues/comments/${id}`, { body: reviewTaskBody(!open) }).catch((e) => {
+      await rest('PATCH', `/repos/${pr.repo}/issues/comments/${id}`, { body }).catch((e) => {
         if (!(e instanceof GithubError && e.status === 404)) throw e;
         id = null;
       });
     }
-    if (!id && open)
-      id = (await rest<{ id: number }>('POST', `/repos/${pr.repo}/issues/${pr.number}/comments`, { body: reviewTaskBody(false) })).id;
+    if (!id && open) id = (await rest<{ id: number }>('POST', `/repos/${pr.repo}/issues/${pr.number}/comments`, { body })).id;
     db.updatePr(pr.id, { review_task_id: id, review_task_open: open && id ? 1 : 0 });
+    changed(pr.id);
+  } catch (e) {
+    console.warn(`review task on ${prName(pr)}: ${errorMessage(e)}`);
+  }
+}
+
+/** Deletes my task from the PR, ticked or not: on a PR I ignore, no box of mine is left behind. */
+async function removeReviewTask(db: Db, pr: ReviewPr) {
+  if (!pr.review_task_id) return;
+  try {
+    await rest('DELETE', `/repos/${pr.repo}/issues/comments/${pr.review_task_id}`).catch((e) => {
+      if (!(e instanceof GithubError && e.status === 404)) throw e;
+    });
+    db.updatePr(pr.id, { review_task_id: null, review_task_open: 0 });
     changed(pr.id);
   } catch (e) {
     console.warn(`review task on ${prName(pr)}: ${errorMessage(e)}`);
@@ -394,6 +423,7 @@ export const review: Role<ReviewPr, ReviewRun> = {
     nudge: false,
     openTasks: 0,
     autonomy: false,
+    mergeBlocked: !!pr.review_task_open,
   }),
 
   async detail(db, pr) {
@@ -415,6 +445,7 @@ export const review: Role<ReviewPr, ReviewRun> = {
     'POST ignore': async ({ db, pr }) => {
       db.updatePr(pr.id, { ignored: 1 });
       changed(pr.id);
+      await removeReviewTask(db, pr);
       await discard(db, { ...pr, ignored: 1 }, false);
     },
     'POST unignore': async ({ db, pr, pollNow }) => {

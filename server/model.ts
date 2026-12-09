@@ -196,6 +196,8 @@ export interface Finding {
   /** 1 on a thread reply that says the new head settles my point: the thread is resolved when I submit the review. */
   resolve: number;
   body: string;
+  /** One line on a finding, for my "Review in progress" task; null on thread replies and on findings from before it existed. */
+  summary: string | null;
   state: 'draft' | 'skipped' | 'submitted';
   created_at: string;
 }
@@ -285,12 +287,14 @@ export interface SummaryFields {
   openTasks: number;
   /** The `autonomy` setting applies to this PR: the agent decides alone and reports in my final review. Always false for reviews. */
   autonomy: boolean;
+  /** An open box of mine on the PR holds its merge back: my "Review in progress" task. Always false for my PRs. */
+  mergeBlocked: boolean;
 }
 
 /** The part of the summary that each role computes. */
 export type RoleSummary = Pick<
   SummaryFields,
-  'waitingForBuild' | 'noBuild' | 'batch' | 'openThreads' | 'waitingSince' | 'nudge' | 'openTasks' | 'autonomy'
+  'waitingForBuild' | 'noBuild' | 'batch' | 'openThreads' | 'waitingSince' | 'nudge' | 'openTasks' | 'autonomy' | 'mergeBlocked'
 >;
 
 export type OwnPrSummary = OwnPr & SummaryFields;
