@@ -2,7 +2,8 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { Api, type PrDetail } from './api';
 import { DetailsPanel } from './components/details-panel';
-import { InstructionBox } from './components/instruction-box';
+import { ChatInput } from './components/chat-input';
+import { ChatTab } from './chat';
 import { NeedsMe } from './components/needs-me';
 import { OwnPr } from './own-pr';
 import { PrHeader } from './pr-header';
@@ -24,7 +25,7 @@ import { Transcript } from './transcript';
 import { WorkList } from './components/work-list';
 
 /**
- * The frame every PR page shares: header, tabs, Overview, activity, transcript and the instruction box. What
+ * The frame every PR page shares: header, tabs, Overview, chat, activity, transcript and the chat field. What
  * belongs to one role lives in its component (`own-pr.ts`, `review-pr.ts`), which fills its tabs and gives the
  * Overview its tiles and to-dos.
  */
@@ -41,7 +42,8 @@ import { WorkList } from './components/work-list';
     SummaryCard,
     WorkList,
     DetailsPanel,
-    InstructionBox,
+    ChatInput,
+    ChatTab,
   ],
   template: `
     @if (data(); as d) {
@@ -99,6 +101,9 @@ import { WorkList } from './components/work-list';
                   <app-work-list title="Recent activity" [work]="d.work" [limit]="4" (showAll)="tab.set('activity')" />
                 }
               }
+              @case ('chat') {
+                <app-chat [prId]="d.pr.id" [busy]="busy()" (action)="request($event)" />
+              }
               @case ('activity') {
                 <app-work-list title="Activity" [work]="d.work" />
               }
@@ -116,7 +121,7 @@ import { WorkList } from './components/work-list';
 
           <aside class="side-col">
             <ng-container *ngTemplateOutlet="roleTab()?.side ?? null" />
-            <app-instruction-box [draft]="draft()" [busy]="busy()" (changed)="persist()" (send)="instruct()" />
+            <app-chat-input [draft]="draft()" [busy]="busy()" [closed]="d.pr.state !== 'open'" (changed)="persist()" (send)="sendChat()" />
             @if (tab() === 'overview') {
               <app-details-panel [pr]="d.pr" [lastRun]="lastRun()" [push]="role()?.push?.() ?? null" />
             }
@@ -251,13 +256,15 @@ export class PrPage {
     });
   }
 
-  protected instruct() {
+  /** Sends my message to the chat and shows the chat, where the answer comes in. */
+  protected sendChat() {
     const d = this.draft();
-    if (!d.instruction.trim() || this.busy()) return;
+    if (!d.message.trim() || this.busy()) return;
     void this.run(async () => {
-      await this.api.action(this.prId(), 'instruction', { text: d.instruction });
-      d.instruction = '';
+      await this.api.action(this.prId(), 'chat', { text: d.message });
+      d.message = '';
       this.persist();
+      this.tab.set('chat');
     });
   }
 }

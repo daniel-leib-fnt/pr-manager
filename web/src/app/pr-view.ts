@@ -25,7 +25,8 @@ export interface Draft {
   verdict: string;
   reviewBody: string;
   skipReviewBody: boolean;
-  instruction: string;
+  /** My next chat message. */
+  message: string;
 }
 
 export const emptyDraft = (): Draft => ({
@@ -35,7 +36,7 @@ export const emptyDraft = (): Draft => ({
   verdict: '',
   reviewBody: '',
   skipReviewBody: false,
-  instruction: '',
+  message: '',
 });
 
 /** Unsent answers survive a reload; storage can be unavailable, so every access is guarded. */

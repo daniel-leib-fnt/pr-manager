@@ -103,6 +103,7 @@ import { type ActionRequest, ROLE_LABEL, type RoleTab } from './pr-view';
                 }
               </button>
             }
+            <button class="tab" [class.on]="tab() === 'chat'" (click)="tab.set('chat')">Chat</button>
             <button class="tab" [class.on]="tab() === 'activity'" (click)="tab.set('activity')">Activity</button>
             <button class="tab" [class.on]="tab() === 'transcript'" (click)="tab.set('transcript')">
               Agent transcript

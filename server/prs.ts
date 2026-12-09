@@ -89,11 +89,14 @@ export function submitAnswers(db: Db, pr: PrBase, answers: { id: number; answer:
  */
 export const removable = (pr: PrBase, mine: boolean) => pr.state === 'merged' || pr.state === 'dropped' || (pr.state === 'closed' && !mine);
 
+/** Deletes the working session and the session of my chat, if there is one. */
 async function dropSession(pr: PrBase) {
-  if (!pr.session_id) return;
-  await deleteSession(pr.session_id, pr.worktree ? { dir: pr.worktree } : undefined).catch((e) =>
-    console.error(`delete session of ${pr.url}:`, errorMessage(e)),
-  );
+  for (const id of [pr.session_id, pr.chat_session_id]) {
+    if (!id) continue;
+    await deleteSession(id, pr.worktree ? { dir: pr.worktree } : undefined).catch((e) =>
+      console.error(`delete session of ${pr.url}:`, errorMessage(e)),
+    );
+  }
 }
 
 const cleanupBlocked = (pr: PrBase, e: unknown) =>

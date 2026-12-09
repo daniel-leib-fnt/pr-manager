@@ -484,6 +484,9 @@ export function workflowPrompt(roleFile: string, autonomy = false): string {
   return `${parts.join('\n\n')}\n`;
 }
 
+/** The system prompt of a chat about a PR, for both roles; the role's part comes with the `settle` tool. */
+export const chatPrompt = () => `${fillPrompt(promptFile('chat.md'))}\n`;
+
 export const selfReviewPrompt = () => setting('selfReviewPrompt').replace('{{RISK_CLASSES}}', riskClasses());
 
 /** What the agent may decide on its own above small changes. */

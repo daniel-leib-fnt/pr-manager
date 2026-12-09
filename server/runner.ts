@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { type Options, type SDKResultMessage, createSdkMcpServer, deleteSession, query } from '@anthropic-ai/claude-agent-sdk';
 import { AGENT_TOOL_SERVER, createAgentTools, toolContext } from './agent-tools.ts';
-import { config, extraMcpServers } from './config.ts';
+import { extraMcpServers } from './config.ts';
 import { type Db, now } from './db.ts';
 import { Blocked, ensureWorktree, fetchBase, interactiveSessionsIn, isDirty } from './git.ts';
 import type { Pr, RoleName, WorkItem, WorkKind } from './model.ts';
@@ -11,6 +11,7 @@ import { notify } from './notify.ts';
 import { block, prName, prUrl } from './prs.ts';
 import { roleOf } from './roles/index.ts';
 import type { ReadOnlySession, Worker } from './roles/role.ts';
+import { FILE_TOOLS, DENY, READ_DENY, READ_TOOLS, sessionError, sessionOptions } from './session.ts';
 import { isExcluded, recordDenied, setting } from './settings.ts';
 import { bus, changed, errorMessage } from './util.ts';
 
@@ -25,14 +26,6 @@ const PRIORITY: Record<WorkKind, number> = {
   summarize: 4,
 };
 
-/** Defense in depth; the real guard is that the session has no credentials (see agentEnv). */
-const DENY = ['Bash(git push *)', 'Bash(git push)', 'Bash(gh *)', 'Bash(gh)', 'Bash(curl *)', 'Bash(wget *)'];
-
-/** A read-only session only reads: the files, and git's view of the changes. */
-const READ_TOOLS = ['Read', 'Glob', 'Grep', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git show *)', 'Bash(git range-diff *)'];
-const READ_DENY = [...DENY, 'Bash(git diff *--output*)', 'Bash(git log *--output*)', 'Bash(git show *--output*)'];
-
-const FILE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
 /** Project settings can define hooks and allow rules for later sessions, so an agent must never write them. */
 const PROTECTED = /(^|\/)\.claude\/settings[^/]*\.json$/;
 
@@ -79,13 +72,6 @@ export function selectNext(rows: Candidate[], running: Set<number>): number | un
   return eligible[0]?.pr_id;
 }
 
-const sessionError = (label: string, result: SDKResultMessage | undefined) => {
-  if (!result) return `The ${label} ended without a result.`;
-  if (result.subtype !== 'success' || result.is_error)
-    return `The ${label} ended with ${result.subtype}${'result' in result ? `: ${result.result}` : ''}`;
-  return undefined;
-};
-
 export type Runner = ReturnType<typeof createRunner>;
 
 /**
@@ -96,26 +82,6 @@ export type Runner = ReturnType<typeof createRunner>;
 export function createRunner({ db }: { db: Db }) {
   /** Runs in flight, keyed by PR id; at most maxParallelSessions, never two for one PR. */
   const running = new Map<number, AbortController>();
-
-  /** Environment of agent sessions: no GitHub token, no SSH, no credential helper. */
-  function agentEnv(): Record<string, string | undefined> {
-    const env: Record<string, string | undefined> = { ...process.env };
-    for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'SSH_AUTH_SOCK']) delete env[k];
-    const emptyGh = join(config.stateDir, 'no-gh-config');
-    mkdirSync(emptyGh, { recursive: true });
-    return {
-      ...env,
-      PR_MANAGER: '1',
-      GH_CONFIG_DIR: emptyGh,
-      GIT_SSH_COMMAND: 'false',
-      GIT_ASKPASS: 'false',
-      SSH_ASKPASS: 'false',
-      GIT_TERMINAL_PROMPT: '0',
-      GIT_CONFIG_COUNT: '1',
-      GIT_CONFIG_KEY_0: 'credential.helper',
-      GIT_CONFIG_VALUE_0: '',
-    };
-  }
 
   function nextPr(): Pr | undefined {
     const rows = db.all<Candidate>(
@@ -162,19 +128,6 @@ export function createRunner({ db }: { db: Db }) {
     }
   }
 
-  /** What every session gets, whatever it is for. */
-  const sessionOptions = (pr: Pr, path: string, label: string): Options => ({
-    cwd: path,
-    abortController: running.get(pr.id) ?? new AbortController(),
-    pathToClaudeCodeExecutable: config.claudePath,
-    settingSources: ['user', 'project'],
-    strictMcpConfig: true,
-    env: agentEnv(),
-    maxTurns: setting('maxTurns'),
-    maxBudgetUsd: setting('maxBudgetUsd'),
-    stderr: (d) => process.stderr.write(`[${prName(pr)}${label}] ${d}`),
-  });
-
   async function runSession(start: Pr, items: WorkItem[]) {
     const role = roleOf(start);
     const kinds = new Set(items.map((i) => i.kind));
@@ -207,7 +160,7 @@ export function createRunner({ db }: { db: Db }) {
       const extra = extraMcpServers();
       const tools = toolContext(db, pr.id);
       const options: Options = {
-        ...sessionOptions(pr, path, ''),
+        ...sessionOptions(pr, path, '', running.get(pr.id) ?? new AbortController()),
         ...(resume ? { resume } : { sessionId }),
         permissionMode: 'acceptEdits',
         ...(model ? { model } : {}),
@@ -275,7 +228,7 @@ export function createRunner({ db }: { db: Db }) {
     let error: string | undefined;
     try {
       const options: Options = {
-        ...sessionOptions(pr, s.path, ` ${s.label}`),
+        ...sessionOptions(pr, s.path, ` ${s.label}`, running.get(pr.id) ?? new AbortController()),
         sessionId,
         permissionMode: 'default',
         ...(model ? { model } : {}),

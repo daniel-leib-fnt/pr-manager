@@ -1,7 +1,19 @@
-import type { AgentTool, ToolContext } from '../agent-tools.ts';
+import type { AgentTool, Shape, ToolContext } from '../agent-tools.ts';
 import type { Db } from '../db.ts';
 import type { BuildState, GhPr } from '../github.ts';
-import type { FindingView, Group, Pr, PrFields, PrState, ReviewThreadView, RoleName, RoleSummary, WorkItem, WorkKind } from '../model.ts';
+import type {
+  ChatCard,
+  FindingView,
+  Group,
+  Pr,
+  PrFields,
+  PrState,
+  ReviewThreadView,
+  RoleName,
+  RoleSummary,
+  WorkItem,
+  WorkKind,
+} from '../model.ts';
 
 /** What decides whether queued work may run; `review_without_build` is null on my own PRs. */
 export type RunGate = Pick<Pr, 'check_state'> & { review_without_build?: number | null };
@@ -34,6 +46,26 @@ export interface Worker {
   preflight(pr: Pr): Promise<string | undefined>;
   /** Runs the session; returns the error it ended with, if any. */
   readOnlySession(pr: Pr, session: ReadOnlySession): Promise<string | undefined>;
+}
+
+/**
+ * What a chat about a PR sees of the role, and how the chat's outcome changes the role's open decisions. The
+ * changes are the role's own fields of the `settle` tool; the chat passes them, the card shows them, and they
+ * are applied once I accept the card.
+ */
+export interface RoleChat<P extends Pr = Pr> {
+  /** The role's part of `get_pr` in a chat: the open decisions with their ids, and what else the chat should know. */
+  describe(ctx: ToolContext<P>): Promise<Record<string, unknown>>;
+  /** The role's fields of `settle`, all optional. */
+  shape: Shape;
+  /** How to fill them, appended to the description of `settle`. */
+  help: string;
+  /** One card line per change. Throws, with a message for the chat, when a change does not fit an open decision. */
+  items(db: Db, pr: P, changes: Record<string, unknown>): ChatCard['items'];
+  /** The entries the changes refer to, as they are now: the card is out of date when this differs at accept time. */
+  snapshot(db: Db, pr: P, changes: Record<string, unknown>): string;
+  /** Applies the changes, which `snapshot` showed to still fit. Runs in a transaction. */
+  apply(db: Db, pr: P, changes: Record<string, unknown>): void;
 }
 
 /** A dashboard action on one PR. `pollNow` looks at GitHub right away. */
@@ -96,6 +128,7 @@ export interface Role<P extends Pr = Pr, S = unknown> {
   afterRun(run: Run<P>, state: S): Promise<void>;
   /** An instruction of mine was added. */
   instructed?(db: Db, pr: P): void;
+  chat: RoleChat<P>;
 
   // --- Dashboard ---
   /** Whether something of this role waits for me; open questions do so for every role. */

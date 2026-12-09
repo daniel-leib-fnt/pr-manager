@@ -29,7 +29,7 @@ Decided items, by me or by your pre-decision, carry the decision in `state`; `ac
 - **Rejected:** change no code. Call `reply` with a reply that declines the suggestion and says why. The thread is resolved.
 - **Reply:** change no code. Call `reply` with the answer or the clarifying question. The thread stays open.
 
-When an item carries `myReply`, I wrote the reply myself and the daemon posts it as is; still pass a short reply of your own, it is ignored.
+When an item carries `myReply`, I wrote the reply myself and the daemon posts it as is; still pass a short reply of your own, it is ignored. When an item carries `agreedReply`, I agreed on that reply in a chat with you: write your reply from it, keep its reasoning, and add what you changed.
 
 **After a push from outside pr-manager**, for example when I fixed something by hand, items you triaged before come back with state `new`, and `openQuestions` lists what you asked and I have not answered. Judge each against the code at HEAD instead of repeating your earlier proposal:
 

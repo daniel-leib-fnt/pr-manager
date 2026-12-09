@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { botBody } from '../bot-comment.ts';
 import { hasOpenTask } from '../checklist.ts';
 import { type Db, now } from '../db.ts';
@@ -10,7 +11,7 @@ import { prName, prUrl } from '../prs.ts';
 import { buildRules, setting, workflowPrompt } from '../settings.ts';
 import { changed, errorMessage } from '../util.ts';
 import { type PreviousDraft, reviewTools } from './review-tools.ts';
-import type { Role, RunGate } from './role.ts';
+import type { Role, RoleChat, RunGate } from './role.ts';
 
 /** Whether a review may start: a green build (see `buildState`), waiting switched off, or I started it without a build. */
 const buildGreen = (pr: RunGate) => !setting('reviewWaitForGreenBuild') || pr.check_state === 'SUCCESS' || !!pr.review_without_build;
@@ -250,6 +251,90 @@ interface ReviewRun {
   drafted: boolean;
 }
 
+interface FindingChange {
+  findingId: number;
+  drop?: boolean;
+  body?: string;
+  summary?: string;
+}
+
+const findingChanges = (changes: Record<string, unknown>) => (changes['findings'] ?? []) as FindingChange[];
+const verdictChange = (changes: Record<string, unknown>) => changes['verdict'] as Verdict | undefined;
+
+/** The draft entry a change refers to; throws for the chat when it is not part of the unsent draft. */
+function draftEntry(db: Db, pr: ReviewPr, id: number) {
+  const f = db.findings(pr.id).find((x) => x.id === id && x.state === 'draft');
+  if (!f) throw new Error(`Finding ${id} is not part of the review draft.`);
+  return f;
+}
+
+/** A chat on a PR I review changes the draft directly; new findings come from the agent through the instruction. */
+const reviewChat: RoleChat<ReviewPr> = {
+  async describe(ctx) {
+    const p = ctx.pr();
+    const draft = ctx.db.findings(ctx.prId).filter((f) => f.state === 'draft');
+    return {
+      ...(await review.describe(ctx, { reviewRun: false, drafted: false })),
+      draft:
+        p.review_state === 'draft'
+          ? {
+              verdict: p.review_verdict,
+              body: p.review_body,
+              entries: draft.map((f) => ({ findingId: f.id, kind: f.kind, path: f.path, line: f.line, summary: f.summary, body: f.body })),
+            }
+          : null,
+    };
+  },
+
+  shape: {
+    findings: z
+      .array(z.object({ findingId: z.number(), drop: z.boolean().optional(), body: z.string().optional(), summary: z.string().optional() }))
+      .optional(),
+    verdict: z.enum(['APPROVE', 'REQUEST_CHANGES', 'COMMENT']).optional(),
+  },
+
+  help: 'findings: changes to entries of the review draft (`draft.entries` of get_pr), findings and thread replies alike: `drop: true` takes one out of the draft; `body` replaces its text, which carries the reasoning we agreed on so that the author understands it, in English for a finding; `summary` replaces the one-line summary of a finding. New findings are not settled here: the instruction asks the agent for them. verdict: the verdict we agreed on.',
+
+  items(db, pr, changes) {
+    const items = findingChanges(changes).map((c) => {
+      const f = draftEntry(db, pr, c.findingId);
+      const where = f.path ? `${f.path}:${f.line}` : 'review body';
+      if (c.drop) return { label: `Drop · ${where}`, text: f.summary ?? f.body };
+      if (!c.body?.trim() && !c.summary?.trim()) throw new Error(`Finding ${c.findingId}: pass a body, a summary or drop: true.`);
+      return { label: `Change · ${where}`, text: [c.summary?.trim(), c.body?.trim()].filter(Boolean).join('\n\n') };
+    });
+    const verdict = verdictChange(changes);
+    if (verdict) {
+      if (pr.review_state !== 'draft') throw new Error('There is no review draft whose verdict could change.');
+      items.push({ label: 'Verdict', text: verdict });
+    }
+    return items;
+  },
+
+  snapshot(db, pr, changes) {
+    const ids = new Set(findingChanges(changes).map((c) => c.findingId));
+    const entries = db
+      .findings(pr.id)
+      .filter((f) => ids.has(f.id))
+      .map((f) => [f.id, f.state, f.body, f.summary]);
+    return JSON.stringify({ entries, ...(verdictChange(changes) ? { state: pr.review_state, verdict: pr.review_verdict } : {}) });
+  },
+
+  apply(db, pr, changes) {
+    for (const c of findingChanges(changes)) {
+      draftEntry(db, pr, c.findingId);
+      if (c.drop) db.update('findings', c.findingId, { state: 'skipped' });
+      else
+        db.update('findings', c.findingId, {
+          ...(c.body?.trim() ? { body: c.body.trim() } : {}),
+          ...(c.summary?.trim() ? { summary: c.summary.trim() } : {}),
+        });
+    }
+    const verdict = verdictChange(changes);
+    if (verdict) db.updatePr(pr.id, { review_verdict: verdict });
+  },
+};
+
 /** A PR I review: the agent writes a review draft, changes no code, and I submit the draft on the dashboard. */
 export const review: Role<ReviewPr, ReviewRun> = {
   name: 'review',
@@ -409,6 +494,8 @@ export const review: Role<ReviewPr, ReviewRun> = {
     }
     await updateReviewTask(db, db.pr(pr.id) as ReviewPr);
   },
+
+  chat: reviewChat,
 
   needsMe: (_db, pr) => pr.review_state === 'draft' || noBuild(pr),
 

@@ -304,7 +304,7 @@ export interface SubmitInput {
  * Settles one proposal. A reply I typed is posted as written; without one, the agent writes it, guided by the
  * proposal text. Returns whether the agent has work to do for it.
  */
-function decide(db: Db, c: Comment, action: Decision, proposal: string | null, replyDraft: string | null, byAgent = false): boolean {
+export function decide(db: Db, c: Comment, action: Decision, proposal: string | null, replyDraft: string | null, byAgent = false): boolean {
   const reply = replyDraft?.trim() || null;
   const base = { proposal, auto: 0, decision: action, by_agent: byAgent ? 1 : 0 };
   if (action === 'skip') {

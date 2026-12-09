@@ -531,3 +531,75 @@ test('my final-review comment is a task for me: the agent gets no item from it, 
   assert.equal(added, 0);
   assert.equal(db.comments(ownPr().id).length, 0);
 });
+
+test('a settled chat decides the proposals of my PR and leaves the agreed reply to the agent', () => {
+  const { db, ownPr } = setup();
+  const pr = ownPr();
+  const fix = comment(db, pr.id, { state: 'proposal', proposal: 'rename it', decision: 'accept', path: 'a.ts', line: 3 });
+  const no = comment(db, pr.id, { state: 'proposal', proposal: 'keep it' });
+  const other = comment(db, pr.id, { state: 'proposal', proposal: 'untouched' });
+  const changes = {
+    decisions: [
+      { commentId: fix, decision: 'accept', proposal: 'rename it to x', reply: 'Renamed, since x is the term of the API.' },
+      { commentId: no, decision: 'reject', reply: 'Kept, because callers depend on the name.' },
+    ],
+  };
+  assert.deepEqual(
+    own.chat.items(db, pr, changes).map((i) => i.label),
+    ['Accept · a.ts:3', 'Reject · comment of unknown'],
+  );
+  db.transaction(() => own.chat.apply(db, pr, changes));
+  const byId = (id: number) => db.comment(id)!;
+  assert.deepEqual(
+    [byId(fix).state, byId(fix).decision, byId(fix).proposal, byId(fix).reply_draft, byId(fix).reply_edited],
+    ['accepted', 'accept', 'rename it to x', 'Renamed, since x is the term of the API.', 0],
+  );
+  assert.deepEqual([byId(no).state, byId(no).decision], ['accepted', 'reject']);
+  assert.equal(byId(other).state, 'proposal', 'a decision the chat did not settle stays open');
+});
+
+test('a chat card fits only open decisions, needs a reply, and is out of date once its entries changed', () => {
+  const { db, ownPr } = setup();
+  const pr = ownPr();
+  const id = comment(db, pr.id, { state: 'proposal', proposal: 'p' });
+  const done = comment(db, pr.id, { state: 'done' });
+  assert.throws(() => own.chat.items(db, pr, { decisions: [{ commentId: done, decision: 'skip' }] }), /not an open decision/);
+  assert.throws(() => own.chat.items(db, pr, { decisions: [{ commentId: id, decision: 'reply' }] }), /needs the reply/);
+  const changes = { decisions: [{ commentId: id, decision: 'skip' }] };
+  const before = own.chat.snapshot(db, pr, changes);
+  db.update('comments', id, { proposal: 'edited meanwhile' });
+  assert.notEqual(own.chat.snapshot(db, pr, changes), before);
+});
+
+test('a settled chat changes and drops entries of my review draft and its verdict', () => {
+  const { db, reviewPr } = setup();
+  db.updatePr(reviewPr().id, { review_state: 'draft', review_verdict: 'REQUEST_CHANGES' });
+  const pr = reviewPr();
+  const finding = (body: string) => db.insert('findings', { pr_id: pr.id, kind: 'finding', path: 'a.ts', line: 1, body, summary: body });
+  const keep = finding('too strict');
+  const drop = finding('nit');
+  const submitted = db.insert('findings', { pr_id: pr.id, kind: 'finding', path: 'a.ts', line: 2, body: 'old', state: 'submitted' });
+  assert.throws(() => review.chat.items(db, pr, { findings: [{ findingId: submitted, drop: true }] }), /not part of the review draft/);
+  const changes = {
+    findings: [
+      { findingId: keep, body: 'Too strict, because null is valid here.' },
+      { findingId: drop, drop: true },
+    ],
+    verdict: 'COMMENT',
+  };
+  assert.deepEqual(
+    review.chat.items(db, pr, changes).map((i) => i.label),
+    ['Change · a.ts:1', 'Drop · a.ts:1', 'Verdict'],
+  );
+  db.transaction(() => review.chat.apply(db, pr, changes));
+  const f = db.findings(pr.id);
+  assert.deepEqual(
+    f.map((x) => [x.id, x.state, x.body]),
+    [
+      [keep, 'draft', 'Too strict, because null is valid here.'],
+      [drop, 'skipped', 'nit'],
+      [submitted, 'submitted', 'old'],
+    ],
+  );
+  assert.equal(reviewPr().review_verdict, 'COMMENT');
+});

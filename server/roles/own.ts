@@ -30,6 +30,7 @@ import {
 import { ingest } from './own-ingest.ts';
 import { describeOwn, ownTools } from './own-tools.ts';
 import type { Role, Worker } from './role.ts';
+import { ownChat } from './own-chat.ts';
 
 /**
  * What a self-review session is asked: the diff of the batch and the decisions it implements, so the
@@ -354,6 +355,8 @@ export const own: Role<OwnPr, OwnRun> = {
     db.updatePr(pr.id, { last_event_at: now(), ...(pr.batch_head_sha ? {} : { batch_head_sha: pr.head_sha }) });
     touchBatch(db, pr.id, true);
   },
+
+  chat: ownChat,
 
   // A self-review that did not pass holds the push until I repeat it, fix the cause or push anyway.
   needsMe: (db, pr) => (setting('autonomy') && pr.self_review_state === 'failed') || db.comments(pr.id).some((c) => c.state === 'proposal'),

@@ -2,7 +2,20 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { config } from './config.ts';
-import type { Comment, Finding, FollowUp, OwnFields, Pr, PrBase, PrFields, Question, ReviewFields, WorkItem, WorkKind } from './model.ts';
+import type {
+  ChatMessage,
+  Comment,
+  Finding,
+  FollowUp,
+  OwnFields,
+  Pr,
+  PrBase,
+  PrFields,
+  Question,
+  ReviewFields,
+  WorkItem,
+  WorkKind,
+} from './model.ts';
 
 const OWN_COLUMNS = [
   'batch_head_sha',
@@ -45,6 +58,7 @@ interface Rows {
   findings: Finding;
   work_items: WorkItem;
   follow_ups: FollowUp;
+  chat_messages: ChatMessage;
 }
 
 const schema = `
@@ -74,6 +88,7 @@ CREATE TABLE IF NOT EXISTS prs (
   interrupted INTEGER NOT NULL DEFAULT 0,
   ignored INTEGER NOT NULL DEFAULT 0,
   kept TEXT,
+  chat_session_id TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE TABLE IF NOT EXISTS own_prs (
@@ -160,6 +175,15 @@ CREATE TABLE IF NOT EXISTS follow_ups (
   state TEXT NOT NULL DEFAULT 'open',
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id INTEGER PRIMARY KEY,
+  pr_id INTEGER NOT NULL REFERENCES prs(id) ON DELETE CASCADE,
+  author TEXT NOT NULL,
+  text TEXT NOT NULL,
+  card TEXT,
+  card_state TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
 CREATE TABLE IF NOT EXISTS findings (
   id INTEGER PRIMARY KEY,
   pr_id INTEGER NOT NULL REFERENCES prs(id) ON DELETE CASCADE,
@@ -215,6 +239,7 @@ const ADDED_COLUMNS: [string, string, string][] = [
   ['review_prs', 'review_task_id', 'INTEGER'],
   ['review_prs', 'review_task_open', 'INTEGER NOT NULL DEFAULT 0'],
   ['findings', 'summary', 'TEXT'],
+  ['prs', 'chat_session_id', 'TEXT'],
 ];
 
 /** Role columns that `prs` gained before the role tables existed; a database older than them gets them first. */
@@ -374,12 +399,17 @@ export function openDb(path = join(config.stateDir, 'pr-manager.db')) {
     prsWhere: (condition: string, ...params: SQLInputValue[]) => all<Pr>(`SELECT * FROM pr_view WHERE ${condition}`, ...params),
     /** Sessions pr-manager started; an interactive session is any other. */
     ownSessionIds: () =>
-      new Set(all<{ session_id: string }>('SELECT session_id FROM prs WHERE session_id IS NOT NULL').map((r) => r.session_id)),
+      new Set(
+        all<{ id: string }>(
+          'SELECT session_id AS id FROM prs WHERE session_id IS NOT NULL UNION SELECT chat_session_id FROM prs WHERE chat_session_id IS NOT NULL',
+        ).map((r) => r.id),
+      ),
     comments: (prId: number) => all<Comment>('SELECT * FROM comments WHERE pr_id = ? ORDER BY id', prId),
     comment: (id: number) => get<Comment>('SELECT * FROM comments WHERE id = ?', id),
     questions: (prId: number) => all<Question>('SELECT * FROM questions WHERE pr_id = ? ORDER BY id', prId),
     findings: (prId: number) => all<Finding>('SELECT * FROM findings WHERE pr_id = ? ORDER BY id', prId),
     followUps: (prId: number) => all<FollowUp>('SELECT * FROM follow_ups WHERE pr_id = ? ORDER BY id', prId),
+    chatMessages: (prId: number) => all<ChatMessage>('SELECT * FROM chat_messages WHERE pr_id = ? ORDER BY id', prId),
     workItems: (prId: number) => all<WorkItem>('SELECT * FROM work_items WHERE pr_id = ? ORDER BY id', prId),
     enqueue: (prId: number, kind: WorkKind, payload?: unknown) => {
       // One queued item per kind and PR is enough; the session sees the current state anyway.

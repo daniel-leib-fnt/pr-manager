@@ -2,14 +2,14 @@ import { Component, DestroyRef, effect, inject, input, signal } from '@angular/c
 import { Api } from './api';
 import { Markdown } from './components/markdown';
 
-interface Block {
+export interface Block {
   kind: 'text' | 'tool' | 'result' | 'note';
   text: string;
   title?: string;
   error?: boolean;
 }
 
-interface Entry {
+export interface Entry {
   role: 'assistant' | 'user' | 'system';
   blocks: Block[];
 }
@@ -28,7 +28,7 @@ function resultText(content: unknown): string {
 }
 
 /** Normalizes stored session messages and live SDK messages to one shape. */
-function toEntry(raw: unknown): Entry | null {
+export function toEntry(raw: unknown): Entry | null {
   const m = raw as {
     type?: string;
     subtype?: string;

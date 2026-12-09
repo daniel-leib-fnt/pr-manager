@@ -10,7 +10,7 @@ export const fail = (text: string) => ({ content: [{ type: 'text' as const, text
 
 export const AGENT_TOOL_SERVER = 'pr';
 
-type Shape = Parameters<typeof tool>[2];
+export type Shape = Parameters<typeof tool>[2];
 /** A tool of any input schema, as a tool list holds them. */
 export type AgentTool = SdkMcpToolDefinition;
 
@@ -46,6 +46,43 @@ export function toolContext<P extends Pr>(db: Db, prId: number): ToolContext<P> 
   };
 }
 
+/** `get_pr`: the pull request, what there is to do on it, and my answers; `describe` adds the part of the PR's role. */
+export function getPrTool(ctx: ToolContext, describe: () => Promise<Record<string, unknown>>): AgentTool {
+  const { db, prId } = ctx;
+  return def('get_pr', 'Returns the pull request, what there is to do on it, and my answers to your questions.', {}, async () => {
+    const p = ctx.pr();
+    const d = await ctx.detail();
+    const questions = db.questions(prId);
+    return ok(
+      JSON.stringify(
+        {
+          url: p.url,
+          title: p.title,
+          author: p.author,
+          baseBranch: p.base_ref,
+          headBranch: p.head_ref,
+          diffCommand: `git diff refs/remotes/origin/${p.base_ref}...HEAD`,
+          description: d.body,
+          summary: p.summary,
+          ...(await describe()),
+          answeredQuestions: questions
+            .filter((q) => q.state === 'answered')
+            .map((q) => ({ question: q.question, answer: q.answer, commentId: q.comment_id })),
+          openQuestions: questions
+            .filter((q) => q.state === 'open')
+            .map((q) => ({ questionId: q.id, question: q.question, commentId: q.comment_id })),
+          openFollowUps: db
+            .followUps(prId)
+            .filter((f) => f.state === 'open')
+            .map((f) => f.text),
+        },
+        null,
+        2,
+      ),
+    );
+  });
+}
+
 /**
  * The in-process MCP server through which a session reports results for one PR: the tools every PR has,
  * and on top the tools and the `get_pr` part of the PR's role.
@@ -58,38 +95,7 @@ export function createAgentTools(
   const { db, prId, touched } = ctx;
 
   const tools: AgentTool[] = [
-    def('get_pr', 'Returns the pull request, what there is to do on it, and my answers to your questions.', {}, async () => {
-      const p = ctx.pr();
-      const d = await ctx.detail();
-      const questions = db.questions(prId);
-      return ok(
-        JSON.stringify(
-          {
-            url: p.url,
-            title: p.title,
-            author: p.author,
-            baseBranch: p.base_ref,
-            headBranch: p.head_ref,
-            diffCommand: `git diff refs/remotes/origin/${p.base_ref}...HEAD`,
-            description: d.body,
-            summary: p.summary,
-            ...(await role.describe()),
-            answeredQuestions: questions
-              .filter((q) => q.state === 'answered')
-              .map((q) => ({ question: q.question, answer: q.answer, commentId: q.comment_id })),
-            openQuestions: questions
-              .filter((q) => q.state === 'open')
-              .map((q) => ({ questionId: q.id, question: q.question, commentId: q.comment_id })),
-            openFollowUps: db
-              .followUps(prId)
-              .filter((f) => f.state === 'open')
-              .map((f) => f.text),
-          },
-          null,
-          2,
-        ),
-      );
-    }),
+    getPrTool(ctx, role.describe),
 
     def(
       'set_summary',

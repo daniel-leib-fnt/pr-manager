@@ -2,13 +2,14 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
+import type { Chat } from './chat.ts';
 import { config } from './config.ts';
 import type { Db } from './db.ts';
 import { commentExcerpts } from './excerpt.ts';
 import type { Group, Pr, PrDetail, PrSummary } from './model.ts';
 import type { Poller } from './poller.ts';
 import { resetSession, setPaused, settleFollowUp, submitAnswers, unblock } from './prs.ts';
-import { cleanupPr, instruct, roleOf } from './roles/index.ts';
+import { cleanupPr, roleOf } from './roles/index.ts';
 import type { Route } from './roles/role.ts';
 import type { Runner } from './runner.ts';
 import { deniedCalls, describeNixOnly, describeSettings, isExcluded, resetOverride, saveOverrides } from './settings.ts';
@@ -83,7 +84,7 @@ function serveStatic(res: ServerResponse, urlPath: string) {
   res.end(readFileSync(file));
 }
 
-export function createHttp({ db, poller, runner }: { db: Db; poller: Poller; runner: Runner }) {
+export function createHttp({ db, poller, runner, chat }: { db: Db; poller: Poller; runner: Runner; chat: Chat }) {
   /** What every PR offers; a role adds its own actions and may replace one of these (`Role.routes`). */
   const common: Record<string, Route> = {
     'GET ': async ({ pr }): Promise<PrDetail> => {
@@ -100,11 +101,17 @@ export function createHttp({ db, poller, runner }: { db: Db; poller: Poller; run
     },
     'GET transcript': ({ pr }) => (pr.session_id ? getSessionMessages(pr.session_id, pr.worktree ? { dir: pr.worktree } : undefined) : []),
     'POST submit': ({ pr, body }) => void submitAnswers(db, pr, (body as { answers?: { id: number; answer: string }[] }).answers),
-    'POST instruction': ({ pr, body }) => {
+    // My chat about the PR; whatever we agree on reaches the agent through an accepted card.
+    'GET chat': ({ pr }) => chat.messages(pr),
+    'POST chat': ({ pr, body }) => {
       const text = (body as { text?: string }).text?.trim();
-      if (!text) throw new Error('Empty instruction.');
-      instruct(db, pr, text);
+      if (!text) throw new Error('Empty message.');
+      chat.send(pr, text);
     },
+    'POST chat-stop': ({ pr }) => chat.stop(pr),
+    'POST chat-end': ({ pr }) => chat.end(pr),
+    'POST chat-accept': ({ pr, body }) => chat.accept(pr, Number((body as { id?: number }).id)),
+    'POST chat-discard': ({ pr, body }) => chat.discardCard(pr, Number((body as { id?: number }).id)),
     'POST follow-up-done': ({ pr, body }) => settleFollowUp(db, pr, Number((body as { id?: number }).id)),
     'POST pause': ({ pr }) => setPaused(db, pr, true),
     'POST resume': ({ pr }) => setPaused(db, pr, false),

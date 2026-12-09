@@ -36,6 +36,8 @@ export interface PrBase {
   ignored: number;
   /** Why the worktree of a merged PR was kept instead of removed; null otherwise. */
   kept: string | null;
+  /** The session of my chat about the PR, forked from the working session; null while there is no chat. */
+  chat_session_id: string | null;
   created_at: string;
 }
 
@@ -343,10 +345,43 @@ export interface DeniedCall {
 }
 
 /** An event of `/api/events`: a PR changed, an agent message arrived, or a tool call was denied. */
+/**
+ * What a chat about a PR settled on: an instruction for the agent, and changes to the open decisions in the
+ * shape of the PR's role. The daemon applies it when I accept the card.
+ */
+export interface ChatCard {
+  instruction: string;
+  /** The role's changes, as the agent passed them to `settle`. */
+  changes: Record<string, unknown>;
+  /** One line per change, for the card. */
+  items: { label: string; text: string }[];
+  /** The entries the changes refer to, as they were; the card is out of date once they differ. */
+  snapshot: string;
+}
+
+// open: waits for me; applied: taken over (the chat is gone right after); discarded: I or a later card dropped it;
+// stale: the entries it refers to changed before I accepted it.
+export type CardState = 'open' | 'applied' | 'discarded' | 'stale';
+
+/** One message of my chat about a PR. `daemon` messages tell the chat what happened, such as a card out of date. */
+export interface ChatMessage {
+  id: number;
+  pr_id: number;
+  author: 'me' | 'agent' | 'daemon';
+  text: string;
+  /** JSON `ChatCard` on a message that carries one. */
+  card: string | null;
+  card_state: CardState | null;
+  created_at: string;
+}
+
 export interface LiveEvent {
-  type: 'pr' | 'message' | 'denied';
+  type: 'pr' | 'message' | 'denied' | 'chat';
   prId: number;
+  /** An SDK message: of the working session for `message`, of the chat for `chat`. */
   message?: unknown;
+  /** On `chat`: whether a chat turn runs now; set when one starts or ends. */
+  running?: boolean;
   tool?: string;
   detail?: string;
   at?: string;

@@ -33,6 +33,8 @@ export async function describeOwn(ctx: ToolContext<OwnPr>) {
       ...(c.task ? { checklistItem: c.task, checklistOnly: !hasProse(c.body) } : {}),
       ...(c.state === 'accepted' && c.proposal ? { acceptedProposal: c.proposal } : {}),
       ...(c.state === 'accepted' && c.reply_edited ? { myReply: c.reply_draft } : {}),
+      // Only a chat leaves a reply draft on an accepted item that I did not write myself (see `ownChat`).
+      ...(c.state === 'accepted' && !c.reply_edited && c.reply_draft ? { agreedReply: c.reply_draft } : {}),
       ...(c.kind === 'ci' ? { failedChecks: await ciLogs(p.repo, c.note), autoFixAllowed: p.ci_attempts < setting('maxCiAttempts') } : {}),
     })),
   );

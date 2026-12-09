@@ -16,10 +16,10 @@ const LAYERS: { name: string; files: string[]; isolated?: boolean }[] = [
     name: 'infrastructure: database, settings, git, GitHub, notifications',
     files: ['config.ts', 'util.ts', 'db.ts', 'settings.ts', 'notify.ts', 'github.ts', 'git.ts', 'excerpt.ts'],
   },
-  { name: 'base: what every PR has', files: ['prs.ts', 'agent-tools.ts'] },
+  { name: 'base: what every PR has', files: ['prs.ts', 'agent-tools.ts', 'session.ts'] },
   { name: 'roles: what differs between my own PRs and the PRs I review', files: ['roles/'] },
   // The poller wakes the runner over the event bus; neither imports the other.
-  { name: 'drivers', files: ['poller.ts', 'runner.ts'], isolated: true },
+  { name: 'drivers', files: ['poller.ts', 'runner.ts', 'chat.ts'], isolated: true },
   { name: 'interface', files: ['http.ts'] },
   { name: 'entry points', files: ['main.ts', 'cli.ts'] },
 ];
