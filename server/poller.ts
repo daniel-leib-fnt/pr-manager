@@ -3,7 +3,7 @@ import { type Db, now } from './db.ts';
 import { type GhPr, GithubError, buildState, prsByUrl, searchPrs, viewer } from './github.ts';
 import type { Pr, PrState, RoleName } from './model.ts';
 import { clearNotification, notify } from './notify.ts';
-import { discard, removable } from './prs.ts';
+import { removable } from './prs.ts';
 import { cleanupPr, roleOf, roles } from './roles/index.ts';
 import { buildRules, inPollWindow, isExcluded, setting } from './settings.ts';
 import { bus, changed, errorMessage } from './util.ts';
@@ -53,8 +53,6 @@ export function createPoller({ db }: { db: Db }) {
         console.error(`poll ${gh.url}:`, e);
       }
     }
-    for (const pr of db.prsWhere(`ignored = 1 AND (worktree IS NOT NULL OR session_id IS NOT NULL)`))
-      await discard(db, pr, roleOf(pr).holdsMyWork);
     // Closed PRs leave the poll, so ones that closed before they could be cleaned up are swept here.
     if (setting('autoRemoveMergedWorktrees')) {
       for (const pr of db.prsWhere(`state != 'open' AND blocked IS NULL AND agent_running = 0`).filter(isRemovable))

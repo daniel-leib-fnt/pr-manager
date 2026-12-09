@@ -122,19 +122,3 @@ export async function cleanup(db: Db, pr: Pr, mine: boolean) {
   }
   changed(pr.id);
 }
-
-/** An ignored PR keeps no worktree and no agent session; when I stop ignoring it, both start afresh. */
-export async function discard(db: Db, pr: Pr, mine: boolean) {
-  if (pr.agent_running || (!pr.worktree && !pr.session_id)) return;
-  try {
-    await removeWorktree(pr, db.ownSessionIds(), mine);
-  } catch (e) {
-    if (!(e instanceof Blocked)) throw e;
-    cleanupBlocked(pr, e);
-    return;
-  }
-  await dropSession(pr);
-  db.updatePr(pr.id, { worktree: null, session_id: null });
-  clearNotification(`cleanup:${pr.id}`);
-  changed(pr.id);
-}

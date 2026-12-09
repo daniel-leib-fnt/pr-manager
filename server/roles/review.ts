@@ -6,7 +6,7 @@ import { git, sync } from '../git.ts';
 import { type GhPrDetail, GithubError, buildState, draftThreads, findingUrl, prDetail, resolveThread, rest, viewer } from '../github.ts';
 import type { Finding, ReviewPr, ReviewState, ReviewThread, Verdict, WorkKind } from '../model.ts';
 import { notify } from '../notify.ts';
-import { discard, prName, prUrl } from '../prs.ts';
+import { prName, prUrl } from '../prs.ts';
 import { buildRules, setting, workflowPrompt } from '../settings.ts';
 import { changed, errorMessage } from '../util.ts';
 import { type PreviousDraft, reviewTools } from './review-tools.ts';
@@ -446,7 +446,6 @@ export const review: Role<ReviewPr, ReviewRun> = {
       db.updatePr(pr.id, { ignored: 1 });
       changed(pr.id);
       await removeReviewTask(db, pr);
-      await discard(db, { ...pr, ignored: 1 }, false);
     },
     'POST unignore': async ({ db, pr, pollNow }) => {
       db.updatePr(pr.id, { ignored: 0 });
