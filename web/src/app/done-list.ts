@@ -7,6 +7,7 @@ import { ItemHead } from './components/item-head';
 import { ThreadView } from './components/thread-view';
 import { type Entry, headline, kindLabel, messages, outcome, replyOf } from './own-entries';
 import { plural } from './pr-view';
+import { Markdown } from './components/markdown';
 
 /** Local calendar day of a time, as the key of a group. */
 const dayOf = (iso: string) => {
@@ -20,7 +21,7 @@ const dayOf = (iso: string) => {
  */
 @Component({
   selector: 'app-done-list',
-  imports: [DatePipe, GroupToggle, ItemHead, ThreadView],
+  imports: [DatePipe, GroupToggle, ItemHead, Markdown, ThreadView],
   template: `
     @if (entries().length) {
       <div class="list-head">
@@ -64,10 +65,10 @@ const dayOf = (iso: string) => {
                       }
                     </app-thread-view>
                     @if (c.note && c.kind !== 'ci') {
-                      <p class="muted small">{{ c.note }}</p>
+                      <app-markdown class="muted small" [text]="c.note" />
                     }
                   } @else if (e.question; as q) {
-                    <p class="bubble-text">{{ q.question }}</p>
+                    <app-markdown class="bubble-text" [text]="q.question" />
                     <p class="muted small">{{ q.state === 'withdrawn' ? 'Withdrawn' : 'Answer' }}: {{ q.answer }}</p>
                   }
                 </div>

@@ -1,11 +1,12 @@
 import { DatePipe } from '@angular/common';
 import { Component, input, output } from '@angular/core';
 import { type ActionRequest, type NeedsItem, plural } from '../pr-view';
+import { Markdown } from './markdown';
 
 /** Everything that waits for me on this PR, one row per to-do with its buttons. */
 @Component({
   selector: 'app-needs-me',
-  imports: [DatePipe],
+  imports: [DatePipe, Markdown],
   host: { class: 'card pad-0', id: 'needs-me' },
   template: `
     <div class="card-head">
@@ -21,7 +22,7 @@ import { type ActionRequest, type NeedsItem, plural } from '../pr-view';
             <span class="row-time">· {{ i.at | date: 'dd.MM. HH:mm' }}</span>
           }
           @if (i.text) {
-            <div class="pre">{{ i.text }}</div>
+            <app-markdown [text]="i.text" />
           }
           @if (i.mono || i.sub) {
             <div class="row-sub">

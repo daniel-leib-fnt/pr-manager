@@ -1,5 +1,6 @@
 import { Component, DestroyRef, effect, inject, input, signal } from '@angular/core';
 import { Api } from './api';
+import { Markdown } from './components/markdown';
 
 interface Block {
   kind: 'text' | 'tool' | 'result' | 'note';
@@ -81,6 +82,7 @@ function toEntry(raw: unknown): Entry | null {
 
 @Component({
   selector: 'app-transcript',
+  imports: [Markdown],
   template: `
     <div class="transcript">
       @for (e of entries(); track $index) {
@@ -88,7 +90,7 @@ function toEntry(raw: unknown): Entry | null {
           @for (b of e.blocks; track $index) {
             @switch (b.kind) {
               @case ('text') {
-                <div class="text">{{ b.text }}</div>
+                <app-markdown class="text" [text]="b.text" />
               }
               @case ('note') {
                 <div class="note" [class.error]="b.error">{{ b.text }}</div>
@@ -127,7 +129,6 @@ function toEntry(raw: unknown): Entry | null {
       text-align: center;
     }
     .entry .text {
-      white-space: pre-wrap;
       margin: 4px 0;
     }
     .entry details {

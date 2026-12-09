@@ -6,6 +6,7 @@ import { ItemHead } from './components/item-head';
 import { ThreadView } from './components/thread-view';
 import { ACTIONS, type Entry, actionOf, decisionOf, headline, kindLabel, messages, replyOf, statusOf } from './own-entries';
 import type { Action, Draft } from './pr-view';
+import { Markdown } from './components/markdown';
 
 /**
  * One decision or question of my PR: the head, and unfolded the thread, the proposal and the choice. Folding,
@@ -13,7 +14,7 @@ import type { Action, Draft } from './pr-view';
  */
 @Component({
   selector: 'app-decision-card',
-  imports: [FormsModule, ChoiceGroup, ItemHead, ThreadView],
+  imports: [FormsModule, ChoiceGroup, ItemHead, Markdown, ThreadView],
   template: `
     @if (entry(); as e) {
       <article class="dcard" [id]="'card-' + e.key" [class.open]="open()" [class.focused]="focused()">
@@ -44,10 +45,13 @@ import type { Action, Draft } from './pr-view';
                 }
               </app-thread-view>
               @if (c.note && c.kind !== 'ci') {
-                <p class="muted small">{{ c.note }}</p>
+                <app-markdown class="muted small" [text]="c.note" />
               }
               @if (c.risk) {
-                <p class="muted small">Agent rating: {{ c.risk }}, {{ c.confidence }} confidence. {{ c.reason }}</p>
+                <app-markdown
+                  class="muted small"
+                  [text]="'Agent rating: ' + c.risk + ', ' + c.confidence + ' confidence. ' + (c.reason ?? '')"
+                />
               }
               @if (c.state === 'proposal') {
                 @if (c.clarify) {
@@ -60,7 +64,7 @@ import type { Action, Draft } from './pr-view';
               } @else if (agentReply(c); as reply) {
                 <div class="field-label muted">
                   Reply on push
-                  <p class="bubble-text">{{ reply }}</p>
+                  <app-markdown class="bubble-text" [text]="reply" />
                 </div>
               }
               @if (c.state === 'proposal') {
@@ -88,7 +92,7 @@ import type { Action, Draft } from './pr-view';
                 </div>
               }
             } @else if (e.question; as q) {
-              <p class="bubble-text">{{ q.question }}</p>
+              <app-markdown class="bubble-text" [text]="q.question" />
               @if (q.state === 'open') {
                 @if (options(q).length) {
                   <div class="decide">

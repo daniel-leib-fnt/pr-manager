@@ -710,7 +710,6 @@ a.button-link.small {
 
 .bubble-text {
   margin: 2px 0 0;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
@@ -780,4 +779,61 @@ input[type='number'] {
   flex: 1;
   min-width: 200px;
   width: auto;
+}
+
+/* Text rendered from Markdown (components/markdown.ts): compact, so a one-line text looks like a plain line. */
+.md {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md p,
+.md ul,
+.md ol,
+.md blockquote,
+.md table {
+  margin: 6px 0;
+}
+.md ul,
+.md ol {
+  padding-left: 20px;
+}
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  margin: 10px 0 4px;
+  font-size: 1em;
+}
+.md :not(pre) > code {
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--chip-bg);
+}
+.md pre {
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--surface-alt);
+  overflow-x: auto;
+}
+.md blockquote {
+  padding-left: 10px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+.md table {
+  border-collapse: collapse;
+}
+.md th,
+.md td {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+}
+.md img {
+  max-width: 100%;
 }

@@ -25,7 +25,7 @@ let
     pnpmDeps = fetchPnpmDeps {
       inherit (finalAttrs) pname version src pnpmWorkspaces;
       fetcherVersion = 4;
-      hash = "sha256-xgxx6DuXP7WOJ5YEx3Hp2EkdSTS924q5s+wpHBEL+MQ=";
+      hash = "sha256-LD97xEU9O0f75DQBVGME3CArxeR2sNc+qwNRisU++GI=";
     };
     nativeBuildInputs = [ nodejs_22 pnpm pnpmConfigHook ];
     buildPhase = ''

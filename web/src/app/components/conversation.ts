@@ -1,5 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { Component, input } from '@angular/core';
+import { Markdown } from './markdown';
 
 /** One bubble of a conversation: a review thread, a reply of mine, a comment of someone else. */
 export interface Message {
@@ -11,7 +12,7 @@ export interface Message {
 /** The bubbles of a conversation, oldest first. */
 @Component({
   selector: 'app-conversation',
-  imports: [DatePipe],
+  imports: [DatePipe, Markdown],
   template: `
     @for (m of messages(); track $index) {
       <div class="bubble">
@@ -23,7 +24,7 @@ export interface Message {
               · {{ m.at | date: 'dd.MM. HH:mm' }}
             }
           </div>
-          <p class="bubble-text">{{ m.text }}</p>
+          <app-markdown class="bubble-text" [text]="m.text" />
         </div>
       </div>
     }
