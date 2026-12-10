@@ -1,37 +1,31 @@
 import { Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
-import { Api, type ChatCard, type ChatMessage } from './api';
+import { Api, type ChatActivity, type ChatCard, type ChatLive, type ChatMessage } from './api';
+import { ChatActivityView } from './chat-activity';
+import { ChatInput } from './components/chat-input';
 import { Markdown } from './components/markdown';
-import type { ActionRequest } from './pr-view';
-import { type Entry, toEntry } from './transcript';
+import type { ActionRequest, Draft } from './pr-view';
 
 const CARD_STATE: Record<string, string> = { applied: 'Accepted', discarded: 'Discarded', stale: 'Out of date' };
 
 /**
- * The Chat tab: my chat about the PR, with the turn that runs shown live, and the cards of what we agreed on.
- * Messages are sent from the chat field of the page; accepting a card changes the open decisions, sends the
- * instruction to the agent and ends the chat.
+ * The Chat tab: my chat about the PR, with the turn that runs shown live, the cards of what we agreed on, and the
+ * chat field below. Accepting a card changes the open decisions, sends the instruction to the agent and ends the chat.
  */
 @Component({
   selector: 'app-chat',
-  imports: [Markdown],
-  host: { class: 'card' },
+  imports: [ChatActivityView, ChatInput, Markdown],
   template: `
-    <div class="send-row">
+    <div class="head">
       <h2>Chat</h2>
-      <span class="actions">
-        @if (running()) {
-          <button class="small" (click)="action.emit({ name: 'chat-stop' })">Stop</button>
-        }
-        @if (messages().length) {
-          <button class="small" (click)="action.emit({ name: 'chat-end', confirm: 'End the chat? Its messages and cards are deleted.' })">
-            End chat
-          </button>
-        }
-      </span>
+      @if (messages().length) {
+        <button class="small" (click)="action.emit({ name: 'chat-end', confirm: 'End the chat? Its messages and cards are deleted.' })">
+          End chat
+        </button>
+      }
     </div>
-    @if (!messages().length && !running()) {
+    @if (!messages().length && !live()) {
       <p class="muted">
-        Ask about this PR in the chat field. The chat reads the code and the current comments, but changes nothing. Once we agree, it shows
+        Ask about this PR in the field below. The chat reads the code and the current comments, but changes nothing. Once we agree, it shows
         a card: accepting it changes the open decisions and sends the instruction to the agent, which takes it up when it is next in line.
       </p>
     }
@@ -57,11 +51,20 @@ const CARD_STATE: Record<string, string> = { applied: 'Accepted', discarded: 'Di
             }
             @if (m.card_state === 'open') {
               <div class="decide">
-                <button class="primary" [disabled]="busy() || running()" (click)="action.emit({ name: 'chat-accept', body: { id: m.id } })">
+                <button class="primary" [disabled]="busy() || !!live()" (click)="action.emit({ name: 'chat-accept', body: { id: m.id } })">
                   Accept
                 </button>
                 <button [disabled]="busy()" (click)="action.emit({ name: 'chat-discard', body: { id: m.id } })">Discard</button>
               </div>
+            }
+          </div>
+        } @else if (m.author === 'agent') {
+          <div class="answer">
+            @if (activityOf(m); as a) {
+              <app-chat-activity [activity]="a" />
+            }
+            @if (m.text) {
+              <app-markdown class="text" [text]="m.text" />
             }
           </div>
         } @else {
@@ -70,38 +73,48 @@ const CARD_STATE: Record<string, string> = { applied: 'Accepted', discarded: 'Di
           </div>
         }
       }
-      @if (running()) {
-        <div class="msg agent live">
-          @for (e of live(); track $index) {
-            @for (b of e.blocks; track $index) {
-              @if (b.kind === 'text' && e.role === 'assistant') {
-                <app-markdown [text]="b.text" />
-              } @else if (b.kind === 'tool') {
-                <div class="tool">▸ {{ b.title }}</div>
-              }
-            }
+      @if (live(); as l) {
+        <div class="answer" aria-live="polite">
+          <app-chat-activity [activity]="l.activity" />
+          @if (l.text) {
+            <app-markdown class="text" [text]="l.text" />
           }
-          <span class="muted small">The chat is answering…</span>
         </div>
       }
     </div>
+    <app-chat-input
+      [docked]="true"
+      [draft]="draft()"
+      [busy]="busy()"
+      [closed]="closed()"
+      [running]="!!live()"
+      (changed)="changed.emit()"
+      (send)="send.emit()"
+      (stop)="action.emit({ name: 'chat-stop' })"
+    />
   `,
   styles: `
     :host {
-      display: block;
-    }
-    .actions {
       display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 100%;
+      max-width: 880px;
+      align-self: center;
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       gap: 8px;
     }
     .messages {
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      margin-top: 12px;
+      gap: 16px;
     }
     .msg {
-      max-width: 85%;
+      max-width: 80%;
       padding: 8px 12px;
       border-radius: var(--radius);
     }
@@ -109,34 +122,45 @@ const CARD_STATE: Record<string, string> = { applied: 'Accepted', discarded: 'Di
       align-self: flex-end;
       background: var(--mine-bg);
     }
-    .msg.agent {
-      align-self: flex-start;
-      background: var(--surface-alt);
+    .answer {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .answer .text {
+      max-width: 80%;
+      padding: 0 2px;
     }
     .msg.daemon {
       align-self: center;
       color: var(--muted);
       font-size: 12px;
     }
-    .tool {
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
     .agreement {
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      padding: 12px;
+      gap: 12px;
+      padding: 12px 14px;
       border: 1px solid var(--border);
       border-radius: var(--radius);
+      background: var(--surface);
     }
     .agreement.open {
       border-color: var(--primary-200);
-      box-shadow: inset 3px 0 0 var(--primary-500);
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .agreement.open .card-head {
+      margin: -12px -14px 0;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--primary-100);
+      border-radius: var(--radius) var(--radius) 0 0;
+      background: var(--mine-bg);
+      color: var(--mine);
     }
     .part {
       display: flex;
@@ -153,13 +177,20 @@ export class ChatTab {
   private readonly api = inject(Api);
   readonly prId = input.required<number>();
   readonly busy = input.required<boolean>();
+  readonly draft = input.required<Draft>();
+  readonly closed = input.required<boolean>();
   readonly action = output<ActionRequest>();
+  /** The draft changed in place and has to be kept. */
+  readonly changed = output<void>();
+  readonly send = output<void>();
 
   protected readonly messages = signal<ChatMessage[]>([]);
-  protected readonly running = signal(false);
-  /** What the running turn did so far, as the SDK streams it. */
-  protected readonly live = signal<Entry[]>([]);
+  /** The turn that runs, as the daemon reports it after each of its messages. */
+  protected readonly live = signal<ChatLive | null>(null);
   private readonly cards = computed(() => new Map(this.messages().map((m) => [m.id, m.card ? (JSON.parse(m.card) as ChatCard) : null])));
+  private readonly activities = computed(
+    () => new Map(this.messages().map((m) => [m.id, m.activity ? (JSON.parse(m.activity) as ChatActivity) : null])),
+  );
 
   constructor() {
     effect(() => {
@@ -167,25 +198,23 @@ export class ChatTab {
       this.api.version();
       void this.api.chat(id).then((c) => {
         if (id !== this.prId()) return;
+        // Messages and the running turn come together, so a finished turn turns into its answer without a gap.
         this.messages.set(c.messages);
-        this.running.set(c.running);
-        if (!c.running) this.live.set([]);
+        this.live.set(c.live);
       });
     });
     const sub = this.api.events.subscribe((e) => {
-      if (e.type !== 'chat' || e.prId !== this.prId()) return;
-      if (e.running !== undefined) {
-        this.running.set(e.running);
-        if (e.running) this.live.set([]);
-      }
-      const entry = e.message ? toEntry(e.message) : null;
-      if (entry) this.live.update((list) => [...list, entry]);
+      if (e.type === 'chat' && e.prId === this.prId() && e.live) this.live.set(e.live);
     });
     inject(DestroyRef).onDestroy(() => sub.unsubscribe());
   }
 
   protected cardOf(m: ChatMessage) {
     return this.cards().get(m.id) ?? null;
+  }
+
+  protected activityOf(m: ChatMessage) {
+    return this.activities().get(m.id) ?? null;
   }
 
   protected cardState(m: ChatMessage) {

@@ -3,9 +3,10 @@ import { existsSync } from 'node:fs';
 import { type Options, type SDKResultMessage, createSdkMcpServer, deleteSession, query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { AGENT_TOOL_SERVER, def, fail, getPrTool, ok, toolContext } from './agent-tools.ts';
+import { advance, finish } from './chat-activity.ts';
 import type { Db } from './db.ts';
 import { ensureWorktree } from './git.ts';
-import type { ChatCard, ChatMessage, Pr } from './model.ts';
+import type { ChatActivity, ChatCard, ChatLive, ChatMessage, Pr } from './model.ts';
 import { prName } from './prs.ts';
 import { instruct, roleOf } from './roles/index.ts';
 import { FILE_TOOLS, READ_DENY, READ_TOOLS, sessionError, sessionOptions } from './session.ts';
@@ -24,19 +25,18 @@ export type Chat = ReturnType<typeof createChat>;
  * for a session slot nor marks the PR as running.
  */
 export function createChat({ db }: { db: Db }) {
-  /** Chat turns in flight, keyed by PR id; one per PR. */
-  const running = new Map<number, AbortController>();
+  /** Chat turns in flight, keyed by PR id; one per PR. `live` is what the turn did so far. */
+  const running = new Map<number, { abort: AbortController; live: ChatLive }>();
 
-  const say = (prId: number, author: ChatMessage['author'], text: string, card?: ChatCard) =>
+  const say = (prId: number, author: ChatMessage['author'], text: string, card?: ChatCard, activity?: ChatActivity) =>
     db.insert('chat_messages', {
       pr_id: prId,
       author,
       text,
       card: card ? JSON.stringify(card) : null,
       card_state: card ? 'open' : null,
+      activity: activity ? JSON.stringify(activity) : null,
     });
-
-  const live = (prId: number, running: boolean) => bus.emit('event', { type: 'chat', prId, running });
 
   /** The worktree the chat reads; a PR without one gets it like before its first run. */
   async function worktree(pr: Pr): Promise<string> {
@@ -70,11 +70,12 @@ export function createChat({ db }: { db: Db }) {
 
   async function turn(start: Pr, prompt: string) {
     const abort = new AbortController();
-    running.set(start.id, abort);
-    live(start.id, true);
+    const texts: string[] = [];
+    let activity: ChatActivity = { started_at: new Date().toISOString(), ended_at: null, steps: [] };
+    const turnState = { abort, live: { activity, text: '' } };
+    running.set(start.id, turnState);
     changed(start.id);
     const pending: { card?: ChatCard } = {};
-    const texts: string[] = [];
     const fresh = !start.chat_session_id;
     let error: string | undefined;
     try {
@@ -114,10 +115,12 @@ export function createChat({ db }: { db: Db }) {
       };
       let result: SDKResultMessage | undefined;
       for await (const message of query({ prompt, options })) {
-        bus.emit('event', { type: 'chat', prId: pr.id, message });
         if (message.type === 'assistant')
           for (const b of message.message.content) if (b.type === 'text' && b.text.trim()) texts.push(b.text.trim());
         if (message.type === 'result') result = message;
+        activity = advance(activity, message, path);
+        turnState.live = { activity, text: texts.join('\n\n') };
+        bus.emit('event', { type: 'chat', prId: pr.id, live: turnState.live });
       }
       error = abort.signal.aborted ? undefined : sessionError('chat', result);
     } catch (e) {
@@ -128,7 +131,14 @@ export function createChat({ db }: { db: Db }) {
     if (error && fresh) db.updatePr(start.id, { chat_session_id: null });
     // A chat I ended while it answered is gone; nothing of its turn is kept.
     if (db.chatMessages(start.id).length) {
-      if (texts.length) say(start.id, 'agent', texts.join('\n\n'));
+      if (texts.length || activity.steps.length)
+        say(
+          start.id,
+          'agent',
+          texts.join('\n\n'),
+          undefined,
+          activity.steps.length ? finish(activity, new Date().toISOString()) : undefined,
+        );
       if (pending.card) {
         db.run(`UPDATE chat_messages SET card_state = 'discarded' WHERE pr_id = ? AND card_state = 'open'`, start.id);
         say(start.id, 'agent', '', pending.card);
@@ -137,7 +147,6 @@ export function createChat({ db }: { db: Db }) {
       if (error) say(start.id, 'daemon', `The chat failed: ${error}`);
     }
     if (error) console.warn(`chat on ${prName(start)}: ${error}`);
-    live(start.id, false);
     changed(start.id);
   }
 
@@ -147,7 +156,7 @@ export function createChat({ db }: { db: Db }) {
 
   /** Ends the chat: its messages and its session go, the next message starts a new one. */
   async function end(pr: Pr) {
-    running.get(pr.id)?.abort();
+    running.get(pr.id)?.abort.abort();
     const { chat_session_id: sessionId, worktree } = db.pr(pr.id) ?? pr;
     db.transaction(() => {
       db.run('DELETE FROM chat_messages WHERE pr_id = ?', pr.id);
@@ -168,10 +177,10 @@ export function createChat({ db }: { db: Db }) {
 
   return {
     stopAll() {
-      for (const abort of running.values()) abort.abort();
+      for (const { abort } of running.values()) abort.abort();
     },
 
-    messages: (pr: Pr) => ({ messages: db.chatMessages(pr.id), running: running.has(pr.id) }),
+    messages: (pr: Pr) => ({ messages: db.chatMessages(pr.id), live: running.get(pr.id)?.live ?? null }),
 
     send(pr: Pr, text: string) {
       if (pr.state !== 'open') throw new Error('A closed PR has no chat.');
@@ -181,7 +190,7 @@ export function createChat({ db }: { db: Db }) {
     },
 
     stop(pr: Pr) {
-      running.get(pr.id)?.abort();
+      running.get(pr.id)?.abort.abort();
     },
 
     end,

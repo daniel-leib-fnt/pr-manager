@@ -372,16 +372,44 @@ export interface ChatMessage {
   /** JSON `ChatCard` on a message that carries one. */
   card: string | null;
   card_state: CardState | null;
+  /** JSON `ChatActivity` on the answer of a turn that used tools. */
+  activity: string | null;
   created_at: string;
+}
+
+/** One tool call of a chat turn. */
+export interface ChatStep {
+  /** The id of the tool call, which its result names. */
+  id: string;
+  /** The tool's name; an MCP tool as `server.tool`. */
+  tool: string;
+  /** What the call works on (a file, a pattern, a command), relative to the worktree; empty when its input names nothing. */
+  target: string;
+  /** A call still running when the turn ended counts as failed. */
+  state: 'running' | 'done' | 'failed';
+}
+
+/** The tool calls of a chat turn: shown live while it runs and kept with its answer. */
+export interface ChatActivity {
+  started_at: string;
+  /** null while the turn runs. */
+  ended_at: string | null;
+  steps: ChatStep[];
+}
+
+/** The chat turn that runs now: its tool calls and its text so far. */
+export interface ChatLive {
+  activity: ChatActivity;
+  text: string;
 }
 
 export interface LiveEvent {
   type: 'pr' | 'message' | 'denied' | 'chat';
   prId: number;
-  /** An SDK message: of the working session for `message`, of the chat for `chat`. */
+  /** On `message`: an SDK message of the working session. */
   message?: unknown;
-  /** On `chat`: whether a chat turn runs now; set when one starts or ends. */
-  running?: boolean;
+  /** On `chat`: the turn that runs, after each of its messages. */
+  live?: ChatLive;
   tool?: string;
   detail?: string;
   at?: string;

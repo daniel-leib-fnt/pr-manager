@@ -102,7 +102,15 @@ import { WorkList } from './components/work-list';
                 }
               }
               @case ('chat') {
-                <app-chat [prId]="d.pr.id" [busy]="busy()" (action)="request($event)" />
+                <app-chat
+                  [prId]="d.pr.id"
+                  [busy]="busy()"
+                  [draft]="draft()"
+                  [closed]="d.pr.state !== 'open'"
+                  (changed)="persist()"
+                  (send)="sendChat()"
+                  (action)="request($event)"
+                />
               }
               @case ('activity') {
                 <app-work-list title="Activity" [work]="d.work" />
@@ -119,13 +127,22 @@ import { WorkList } from './components/work-list';
             }
           </div>
 
-          <aside class="side-col">
-            <ng-container *ngTemplateOutlet="roleTab()?.side ?? null" />
-            <app-chat-input [draft]="draft()" [busy]="busy()" [closed]="d.pr.state !== 'open'" (changed)="persist()" (send)="sendChat()" />
-            @if (tab() === 'overview') {
-              <app-details-panel [pr]="d.pr" [lastRun]="lastRun()" [push]="role()?.push?.() ?? null" />
-            }
-          </aside>
+          <!-- The Chat tab has its chat field below the messages and nothing beside them. -->
+          @if (tab() !== 'chat') {
+            <aside class="side-col">
+              <ng-container *ngTemplateOutlet="roleTab()?.side ?? null" />
+              <app-chat-input
+                [draft]="draft()"
+                [busy]="busy()"
+                [closed]="d.pr.state !== 'open'"
+                (changed)="persist()"
+                (send)="sendChat()"
+              />
+              @if (tab() === 'overview') {
+                <app-details-panel [pr]="d.pr" [lastRun]="lastRun()" [push]="role()?.push?.() ?? null" />
+              }
+            </aside>
+          }
         </div>
       }
     } @else {

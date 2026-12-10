@@ -182,6 +182,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   text TEXT NOT NULL,
   card TEXT,
   card_state TEXT,
+  activity TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE TABLE IF NOT EXISTS findings (
@@ -240,6 +241,7 @@ const ADDED_COLUMNS: [string, string, string][] = [
   ['review_prs', 'review_task_open', 'INTEGER NOT NULL DEFAULT 0'],
   ['findings', 'summary', 'TEXT'],
   ['prs', 'chat_session_id', 'TEXT'],
+  ['chat_messages', 'activity', 'TEXT'],
 ];
 
 /** Role columns that `prs` gained before the role tables existed; a database older than them gets them first. */

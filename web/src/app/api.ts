@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, Subject, firstValueFrom } from 'rxjs';
-import type { ChatMessage, DeniedCall, LiveEvent, NixOnly, PrDetail, PrSummary as Pr, Setting } from '../../../server/model';
+import type { ChatLive, ChatMessage, DeniedCall, LiveEvent, NixOnly, PrDetail, PrSummary as Pr, Setting } from '../../../server/model';
 
 export type {
   Group,
@@ -16,6 +16,9 @@ export type {
   LiveEvent,
   ChatMessage,
   ChatCard,
+  ChatActivity,
+  ChatLive,
+  ChatStep,
   OwnPrSummary,
   ReviewPrSummary,
   PrSummary as Pr,
@@ -62,7 +65,7 @@ export class Api {
   }
 
   chat(id: number) {
-    return firstValueFrom(this.http.get<{ messages: ChatMessage[]; running: boolean }>(`/api/prs/${id}/chat`));
+    return firstValueFrom(this.http.get<{ messages: ChatMessage[]; live: ChatLive | null }>(`/api/prs/${id}/chat`));
   }
 
   transcript(id: number) {
