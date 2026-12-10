@@ -40,7 +40,7 @@ function duration(ms: number, clock: boolean): string {
 @Component({
   selector: 'app-chat-activity',
   template: `
-    <div class="group" [class.live]="live()">
+    <div class="group" [class.working]="live()">
       <button class="head" [attr.aria-expanded]="open()" (click)="open.set(!open())">
         @if (live()) {
           <svg class="spin" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
@@ -49,7 +49,7 @@ function duration(ms: number, clock: boolean): string {
           </svg>
           <span class="title">Working</span>
           <span class="muted">{{ steps().length ? plural(steps().length, 'step') + ' · ' : '' }}{{ elapsed() }}</span>
-          <span class="grow"></span>
+          <span class="spacer"></span>
           @if (hidden()) {
             <span class="muted">{{ open() ? 'Show fewer' : 'Show all steps' }}</span>
           }
@@ -91,7 +91,7 @@ function duration(ms: number, clock: boolean): string {
                 }
               }
               <span class="tool">{{ s.tool }}</span>
-              <span class="target" [title]="s.target">{{ s.target }}</span>
+              <span class="target">{{ s.target }}</span>
             </li>
           }
         </ol>
@@ -110,7 +110,8 @@ function duration(ms: number, clock: boolean): string {
       border-radius: var(--radius);
       background: var(--surface);
     }
-    .group.live {
+    /* Not "live": that global class of the top bar centers its items. */
+    .group.working {
       display: flex;
       border-color: var(--border);
     }
@@ -126,8 +127,9 @@ function duration(ms: number, clock: boolean): string {
       font-size: 12.5px;
       color: var(--muted);
       text-align: left;
+      white-space: normal;
     }
-    .live .head {
+    .working .head {
       gap: 10px;
       padding: 10px 12px;
       font-size: 13px;
@@ -137,7 +139,7 @@ function duration(ms: number, clock: boolean): string {
       font-size: 14px;
       color: var(--text-strong);
     }
-    .grow {
+    .spacer {
       flex: 1;
     }
     .chevron.up {
@@ -154,17 +156,18 @@ function duration(ms: number, clock: boolean): string {
       font-size: 12.5px;
       line-height: 20px;
     }
-    .live .steps {
+    .working .steps {
       padding-left: 38px;
     }
     .step {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 8px;
       min-width: 0;
     }
     .step svg {
       flex: none;
+      margin-top: 3px;
     }
     .tool {
       flex: none;
@@ -173,9 +176,7 @@ function duration(ms: number, clock: boolean): string {
     }
     .target {
       min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      overflow-wrap: anywhere;
       font-family: var(--mono);
       font-size: 12px;
       color: var(--muted);
