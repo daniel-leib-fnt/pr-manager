@@ -25,18 +25,19 @@ import type { Draft } from '../pr-view';
           placeholder="Ask about this PR or say what the agent should do"
           [(ngModel)]="draft().message"
           (ngModelChange)="changed.emit()"
-          (keydown.control.enter)="submit()"
-          (keydown.meta.enter)="submit()"
+          (keydown.enter)="enter($event)"
         ></textarea>
         <div class="send-row">
           @if (running()) {
             <span>The chat is answering…</span>
           } @else {
             <span>
-              <span class="kbd">Ctrl</span>
+              <span class="kbd">Enter</span>
+              sends,
+              <span class="kbd">Shift</span>
               +
               <span class="kbd">Enter</span>
-              sends
+              starts a new line
             </span>
           }
           <span class="buttons">
@@ -105,6 +106,13 @@ export class ChatInput {
 
   protected canSend() {
     return !!this.draft().message.trim() && !this.busy() && !this.running();
+  }
+
+  /** Enter alone sends; with Shift it breaks the line, and while an input method composes a word it confirms that. */
+  protected enter(e: Event) {
+    if ((e as KeyboardEvent).isComposing) return;
+    e.preventDefault();
+    this.submit();
   }
 
   protected submit() {
