@@ -4,7 +4,19 @@ import type { Comment, Question } from './api';
 import { ChoiceGroup } from './components/choice-group';
 import { ItemHead } from './components/item-head';
 import { ThreadView } from './components/thread-view';
-import { ACTIONS, type Entry, actionOf, decisionOf, headline, kindLabel, messages, replyOf, statusOf } from './own-entries';
+import {
+  type Entry,
+  actionOf,
+  actionsFor,
+  decisionOf,
+  headline,
+  kindLabel,
+  messages,
+  replyOf,
+  statusOf,
+  ticketOf,
+  ticketPrefill,
+} from './own-entries';
 import type { Action, Draft } from './pr-view';
 import { Markdown } from './components/markdown';
 
@@ -53,6 +65,19 @@ import { Markdown } from './components/markdown';
                   [text]="'Agent rating: ' + c.risk + ', ' + c.confidence + ' confidence. ' + (c.reason ?? '')"
                 />
               }
+              @if (ticketOf(c); as t) {
+                @if (t.key) {
+                  <p class="muted small">
+                    Follow-up ticket
+                    <a [href]="t.url" target="_blank" rel="noopener">{{ t.key }}</a>
+                  </p>
+                } @else if (c.state === 'proposal' && !t.error) {
+                  <p class="muted small">The agent suggests a follow-up ticket: choose Ticket to see its preview.</p>
+                }
+                @if (t.error) {
+                  <p class="small error-text">Ticket: {{ t.error }}</p>
+                }
+              }
               @if (c.state === 'proposal') {
                 @if (c.clarify) {
                   <p class="muted small">The agent suggests a clarifying reply: choose Reply to keep the thread open.</p>
@@ -67,8 +92,28 @@ import { Markdown } from './components/markdown';
                   <app-markdown class="bubble-text" [text]="reply" />
                 </div>
               }
+              @if (c.state === 'proposal' && actionOf(c) === 'ticket' && decision(c).ticket; as t) {
+                <fieldset class="ticket">
+                  <legend class="muted small">Follow-up ticket, created when I submit</legend>
+                  <label class="field-label muted">
+                    Project
+                    <input [(ngModel)]="t.project" (ngModelChange)="changed.emit()" placeholder="Jira project key, such as SKALOS" />
+                  </label>
+                  <label class="field-label muted">
+                    Summary
+                    <input [(ngModel)]="t.summary" (ngModelChange)="changed.emit()" />
+                  </label>
+                  <label class="field-label muted">
+                    Description (Jira wiki markup)
+                    <textarea rows="8" [(ngModel)]="t.description" (ngModelChange)="changed.emit()"></textarea>
+                  </label>
+                  @if (ticketKeys()?.length) {
+                    <p class="muted small">Linked with "relates to" to {{ ticketKeys()!.join(', ') }}.</p>
+                  }
+                </fieldset>
+              }
               @if (c.state === 'proposal') {
-                @if (decision(c).writeReply) {
+                @if (decision(c).writeReply && actionOf(c) !== 'ticket') {
                   <label class="field-label muted">
                     My reply
                     <textarea
@@ -81,12 +126,12 @@ import { Markdown } from './components/markdown';
                 }
                 <div class="decide">
                   <app-choice-group
-                    [options]="actions"
+                    [options]="actionsFor(c, ticketKeys())"
                     [value]="actionOf(c)"
                     [label]="'Decision on ' + headline(c)"
                     (choose)="decide(c, $event)"
                   />
-                  @if (!decision(c).writeReply) {
+                  @if (!decision(c).writeReply && actionOf(c) !== 'ticket') {
                     <button class="link" (click)="decision(c).writeReply = true; changed.emit()">Write the reply myself</button>
                   }
                 </div>
@@ -127,6 +172,21 @@ import { Markdown } from './components/markdown';
     .decide .link {
       margin-left: auto;
     }
+    .ticket {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 0;
+      padding: 8px 12px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+    .ticket input {
+      width: 100%;
+    }
+    .error-text {
+      color: var(--bad);
+    }
   `,
 })
 export class DecisionCard {
@@ -137,6 +197,10 @@ export class DecisionCard {
   readonly focused = input.required<boolean>();
   /** The number in the head, for an open entry. */
   readonly num = input<number | null>(null);
+  /** The tickets of the PR; null when follow-up tickets are off. */
+  readonly ticketKeys = input.required<string[] | null>();
+  /** The PR on GitHub, linked in a ticket built from the comment. */
+  readonly prUrl = input.required<string>();
   /** The fold button of the head. */
   readonly toggle = output<void>();
   /** The draft changed in place and has to be kept. */
@@ -144,7 +208,8 @@ export class DecisionCard {
   /** A decision or an answer option was chosen; emitted after `changed`. */
   readonly decided = output<void>();
 
-  protected readonly actions = ACTIONS;
+  protected readonly actionsFor = actionsFor;
+  protected readonly ticketOf = ticketOf;
   protected readonly headline = headline;
   protected readonly kindLabel = kindLabel;
   protected readonly messages = messages;
@@ -171,7 +236,9 @@ export class DecisionCard {
   }
 
   protected decide(c: Comment, action: Action) {
-    this.decision(c).action = action;
+    const d = this.decision(c);
+    d.action = action;
+    if (action === 'ticket') d.ticket ??= ticketPrefill(c, this.ticketKeys(), this.prUrl());
     this.changed.emit();
     this.decided.emit();
   }

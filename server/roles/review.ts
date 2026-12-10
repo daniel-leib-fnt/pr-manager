@@ -543,6 +543,7 @@ export const review: Role<ReviewPr, ReviewRun> = {
     return {
       findings: db.findings(pr.id).map((f) => ({ ...f, url: findingUrl(pr, f), excerpt: excerpt(pr.worktree, f.path, f.line) })),
       threads: threads.map(({ diff_hunk: _, ...t }, i) => ({ ...t, excerpt: excerpts[i] })),
+      ticketKeys: null,
     };
   },
 

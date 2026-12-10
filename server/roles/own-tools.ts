@@ -4,16 +4,30 @@ import { mayDecide } from '../batch.ts';
 import { botBody, botThread } from '../bot-comment.ts';
 import { hasProse } from '../checklist.ts';
 import { failedStepLog, rest } from '../github.ts';
-import type { Confidence, Decision, OwnPr, RiskClass } from '../model.ts';
+import { jiraEnabled } from '../jira.ts';
+import type { Comment, Confidence, Decision, OwnPr, RiskClass, TicketDraft } from '../model.ts';
 import { autonomyLimits, setting } from '../settings.ts';
+import { TICKETABLE, projectOf, ticketOf } from '../ticket.ts';
 import { errorMessage } from '../util.ts';
+import { relatedTicketsOf } from './own-ticket.ts';
 
 /** What the agent has to do with an item I decided on. */
 const DECIDED = {
   accept: 'accepted proposal: implement it',
   reject: 'rejected: change no code, write the reply that declines it',
   reply: 'reply: change no code, write the reply; the thread stays open',
+  ticket: 'follow-up ticket created: change no code, write the reply that names the ticket',
 };
+
+const decidedAs = (c: Comment) =>
+  DECIDED[c.decision === 'reject' || c.decision === 'reply' || c.decision === 'ticket' ? c.decision : 'accept'];
+
+/** The follow-up ticket of an item, as the agent sees it. */
+function ticketView(c: Comment) {
+  const t = ticketOf(c);
+  if (!t) return {};
+  return t.key ? { followUpTicket: { key: t.key, url: t.url } } : {};
+}
 
 /** The open items of my PR, as `get_pr` hands them to the agent. */
 export async function describeOwn(ctx: ToolContext<OwnPr>) {
@@ -24,7 +38,7 @@ export async function describeOwn(ctx: ToolContext<OwnPr>) {
     open.map(async (c) => ({
       commentId: c.id,
       kind: c.kind,
-      state: c.state === 'new' ? 'new: triage it' : DECIDED[c.decision === 'reject' || c.decision === 'reply' ? c.decision : 'accept'],
+      state: c.state === 'new' ? 'new: triage it' : decidedAs(c),
       author: c.author,
       path: c.path,
       line: c.line,
@@ -35,6 +49,7 @@ export async function describeOwn(ctx: ToolContext<OwnPr>) {
       ...(c.state === 'accepted' && c.reply_edited ? { myReply: c.reply_draft } : {}),
       // Only a chat leaves a reply draft on an accepted item that I did not write myself (see `ownChat`).
       ...(c.state === 'accepted' && !c.reply_edited && c.reply_draft ? { agreedReply: c.reply_draft } : {}),
+      ...ticketView(c),
       ...(c.kind === 'ci' ? { failedChecks: await ciLogs(p.repo, c.note), autoFixAllowed: p.ci_attempts < setting('maxCiAttempts') } : {}),
     })),
   );
@@ -62,6 +77,20 @@ async function ciLogs(repo: string, note: string | null): Promise<{ name: string
   );
 }
 
+/** The `ticket` parameter of `propose`, only when follow-up tickets are on. */
+const ticketParam = (): Record<string, z.ZodType> =>
+  jiraEnabled()
+    ? {
+        ticket: z
+          .object({ summary: z.string(), description: z.string() })
+          .optional()
+          .describe(
+            'A follow-up ticket you suggest as one option of your assessment, in English, the description in Jira wiki markup. It always waits for me: no predecision. The daemon sets the project and the links.',
+          ),
+      }
+    : {};
+const ticketArg = (a: object) => (a as { ticket?: Omit<TicketDraft, 'project'> }).ticket;
+
 /** The tools that settle the open items of my PR. */
 export function ownTools(ctx: ToolContext<OwnPr>): AgentTool[] {
   const { db, prId, pr, touched } = ctx;
@@ -75,15 +104,22 @@ export function ownTools(ctx: ToolContext<OwnPr>): AgentTool[] {
    * Saves a proposal. `rating` is given only with autonomy: a code change then needs all three values, and
    * my limits, not the agent, decide whether it is accepted. CI fixes beyond the attempt limit always wait for me.
    */
-  function propose(
+  async function propose(
     commentId: number,
     proposal: string,
     predecision: Decision | undefined,
     clarifying: boolean | undefined,
+    ticket: Omit<TicketDraft, 'project'> | undefined,
     rating?: { riskClass?: RiskClass; confidence?: Confidence; reason?: string; opinion?: boolean },
   ) {
     const c = ownComment(commentId);
     if (!c || (c.state !== 'new' && c.state !== 'accepted')) return fail(`Comment ${commentId} is not open.`);
+    if (predecision === 'ticket') return fail('A follow-up ticket always waits for me: pass `ticket` and leave out predecision.');
+    if (ticket && predecision) return fail('A proposal with a follow-up ticket waits for me: leave out predecision.');
+    if (ticket && !TICKETABLE.has(c.kind)) return fail(`Comment ${commentId} is no review comment: a follow-up ticket is not possible.`);
+    // The project is the one of the PR's first ticket; I change it in the preview when it belongs elsewhere.
+    const first = ticket ? (await relatedTicketsOf(pr()).catch(() => []))[0] : undefined;
+    const project = first ? projectOf(first) : '';
     let decision: Decision | null = predecision ?? null;
     const rated = !!rating && (predecision === undefined || predecision === 'accept');
     if (rated) {
@@ -93,9 +129,12 @@ export function ownTools(ctx: ToolContext<OwnPr>): AgentTool[] {
       const ciExhausted = c.kind === 'ci' && pr().ci_attempts >= setting('maxCiAttempts');
       decision = !ciExhausted && mayDecide(riskClass, confidence, autonomyLimits(), opinion) ? 'accept' : null;
     }
+    const kept = ticketOf(c);
     db.update('comments', commentId, {
       state: 'proposal',
       proposal,
+      // A ticket created before stays; a new suggestion replaces an old draft.
+      ticket: kept?.key ? c.ticket : ticket ? JSON.stringify({ project, summary: ticket.summary, description: ticket.description }) : null,
       reply_draft: null,
       reply_edited: 0,
       decision,
@@ -122,8 +161,10 @@ export function ownTools(ctx: ToolContext<OwnPr>): AgentTool[] {
         const c = ownComment(commentId);
         if (!c) return fail(`Unknown comment ${commentId}.`);
         if (c.state !== 'new' && c.state !== 'accepted') return fail(`Comment ${commentId} is ${c.state}, not new or accepted.`);
-        if (c.state === 'accepted' && (c.decision === 'reject' || c.decision === 'reply'))
-          return fail(`I decided to ${c.decision} comment ${commentId}: change no code and use reply instead.`);
+        if (c.state === 'accepted' && (c.decision === 'reject' || c.decision === 'reply' || c.decision === 'ticket'))
+          return fail(
+            `I decided ${c.decision === 'ticket' ? 'on a follow-up ticket for' : `to ${c.decision}`} comment ${commentId}: change no code and use reply instead.`,
+          );
         if (c.state === 'new' && (c.kind === 'thread' || c.kind === 'issue_comment' || c.kind === 'review_body'))
           return fail(
             `Do not fix comment ${commentId} during triage: propose it with a predecision. The fix follows once every decision is made.`,
@@ -165,8 +206,9 @@ export function ownTools(ctx: ToolContext<OwnPr>): AgentTool[] {
             confidence: z.enum(['high', 'medium', 'low']).optional(),
             reason: z.string().optional(),
             opinion: z.boolean().optional(),
+            ...ticketParam(),
           },
-          async (a) => propose(a.commentId, a.proposal, a.predecision, a.clarifying, a),
+          async (a) => propose(a.commentId, a.proposal, a.predecision, a.clarifying, ticketArg(a), a),
         )
       : def(
           'propose',
@@ -176,23 +218,26 @@ export function ownTools(ctx: ToolContext<OwnPr>): AgentTool[] {
             proposal: z.string(),
             predecision: z.enum(['accept', 'reject', 'reply', 'skip']).optional(),
             clarifying: z.boolean().optional(),
+            ...ticketParam(),
           },
-          async (a) => propose(a.commentId, a.proposal, a.predecision, a.clarifying),
+          async (a) => propose(a.commentId, a.proposal, a.predecision, a.clarifying, ticketArg(a)),
         ),
 
     def(
       'reply',
-      'Settles a comment I decided to reject or to reply to: no code change, only the reply posted when the batch is pushed. A rejected thread is resolved, a replied one stays open.',
+      'Settles a comment I decided to reject, to reply to, or to answer with a follow-up ticket: no code change, only the reply posted when the batch is pushed. A rejected thread and one with a ticket are resolved, a replied one stays open. The reply for a ticket names its key.',
       { commentId: z.number(), reply: z.string() },
       async ({ commentId, reply }) => {
         const c = ownComment(commentId);
-        if (!c || c.state !== 'accepted' || (c.decision !== 'reject' && c.decision !== 'reply'))
-          return fail(`Comment ${commentId} is not one I decided to reject or reply to.`);
+        if (!c || c.state !== 'accepted' || (c.decision !== 'reject' && c.decision !== 'reply' && c.decision !== 'ticket'))
+          return fail(`Comment ${commentId} is not one I decided to reject, reply to or answer with a ticket.`);
+        const key = ticketOf(c)?.key;
+        if (c.decision === 'ticket' && key && !reply.includes(key)) return fail(`The reply has to name the ticket ${key}.`);
         const text = c.reply_edited ? c.reply_draft : reply;
         db.update(
           'comments',
           commentId,
-          c.decision === 'reject' ? { state: 'skipped', skip_reason: text } : { state: 'fixed', reply_draft: text, clarify: 1 },
+          c.decision === 'reply' ? { state: 'fixed', reply_draft: text, clarify: 1 } : { state: 'skipped', skip_reason: text },
         );
         return touched(ok(`Reply for comment ${commentId} saved.`));
       },

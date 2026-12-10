@@ -104,7 +104,25 @@ export type CommentKind = 'thread' | 'issue_comment' | 'review_body' | 'ci' | 'i
 // or write the reply (see `decision`);
 // skipped: I skipped (no reason) or rejected (reason = reply), waiting for push; done: finished; gone: deleted on GitHub.
 export type CommentState = 'new' | 'fixed' | 'proposal' | 'accepted' | 'skipped' | 'done' | 'gone';
-export type Decision = 'accept' | 'reject' | 'reply' | 'skip';
+export type Decision = 'accept' | 'reject' | 'reply' | 'skip' | 'ticket';
+
+/** What a follow-up ticket is created from: the preview I approve. */
+export interface TicketDraft {
+  project: string;
+  summary: string;
+  /** Jira wiki markup. */
+  description: string;
+}
+
+/**
+ * A follow-up ticket of a comment: the draft, and once the daemon created it, its key and link. `error` is why the
+ * last creation failed; the item then waits for me again.
+ */
+export interface Ticket extends TicketDraft {
+  key?: string;
+  url?: string;
+  error?: string;
+}
 export type RiskClass = 'local' | 'contained' | 'structural';
 export type Confidence = 'high' | 'medium' | 'low';
 
@@ -133,9 +151,12 @@ export interface Comment {
   skip_reason: string | null;
   /**
    * Accept implements the proposal; reject and reply change no code, the agent only writes the reply; skip posts
-   * nothing. On a proposal it is the agent's pre-decision (null: the agent leaves it to me); after the submit, mine.
+   * nothing; ticket creates a follow-up ticket, and the reply names it. On a proposal it is the agent's
+   * pre-decision (null: the agent leaves it to me; never ticket); after the submit, mine.
    */
   decision: Decision | null;
+  /** JSON `Ticket`: the follow-up ticket the agent suggested or I decided on. */
+  ticket: string | null;
   auto: number;
   /** With autonomy: risk class, confidence and reason the agent gave for a proposal that changes code. */
   risk: RiskClass | null;
@@ -314,6 +335,8 @@ export interface PrDetail {
   followUps: FollowUp[];
   findings: FindingView[];
   threads: ReviewThreadView[];
+  /** The tickets of my PR, from the `relates-to:` footers of its commits; null when follow-up tickets are off. */
+  ticketKeys: string[] | null;
   work: WorkItem[];
 }
 

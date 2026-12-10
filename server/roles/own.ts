@@ -4,6 +4,7 @@ import { activeDaysBetween, batchAutonomy, batchStatus, reviewOutcome } from '..
 import { type Db, now } from '../db.ts';
 import { Blocked, Diverged, git, sync } from '../git.ts';
 import { readyToMerge } from '../github.ts';
+import { jiraEnabled } from '../jira.ts';
 import type { Comment, OpenThread, OwnPr, SelfReviewResult, WorkItem } from '../model.ts';
 import { notify } from '../notify.ts';
 import { prName, prUrl } from '../prs.ts';
@@ -31,6 +32,7 @@ import { ingest } from './own-ingest.ts';
 import { describeOwn, ownTools } from './own-tools.ts';
 import type { Role, Worker } from './role.ts';
 import { ownChat } from './own-chat.ts';
+import { relatedTicketsOf } from './own-ticket.ts';
 
 /**
  * What a self-review session is asked: the diff of the batch and the decisions it implements, so the
@@ -384,10 +386,15 @@ export const own: Role<OwnPr, OwnRun> = {
     mergeBlocked: false,
   }),
 
-  detail: async () => ({ findings: [], threads: [] }),
+  detail: async (_db, pr) => ({
+    findings: [],
+    threads: [],
+    // Without the tickets the preview still opens, with an empty project.
+    ticketKeys: jiraEnabled() ? await relatedTicketsOf(pr).catch(() => []) : null,
+  }),
 
   routes: {
-    'POST submit': ({ db, pr, body }) => void submitDecisions(db, pr, body as SubmitInput),
+    'POST submit': async ({ db, pr, body }) => void (await submitDecisions(db, pr, body as SubmitInput)),
     'POST followup-review': ({ db, pr }) => {
       if (!recheckAfterPush(db, pr)) throw new Error('No open proposal or question to check again.');
     },

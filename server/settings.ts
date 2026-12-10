@@ -453,9 +453,13 @@ const promptFile = (name: string) => readFileSync(join(config.promptDir, name), 
 /** The risk classes, one source for the working agent and the self-review. */
 export const riskClasses = () => promptFile('risk-classes.md').replace('{{SMALL_CHANGE_RUBRIC}}', setting('smallChangeRubric'));
 
-/** A prompt text with the configurable rubric, review guidelines and tool allowlist filled in. */
+/**
+ * A prompt text with the configurable rubric, review guidelines and tool allowlist filled in, and the rules of
+ * follow-up tickets when Jira is configured.
+ */
 export const fillPrompt = (template: string) =>
   template
+    .replace('{{FOLLOW_UP_TICKETS}}', config.jiraUrl ? promptFile('follow-up-tickets.md') : '')
     .replace('{{SMALL_CHANGE_RUBRIC}}', setting('smallChangeRubric'))
     .replace('{{REVIEW_GUIDELINES}}', setting('reviewGuidelines'))
     .replace(

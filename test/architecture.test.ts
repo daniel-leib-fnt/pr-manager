@@ -11,10 +11,10 @@ const SERVER = resolve(import.meta.dirname, '../server');
  */
 const LAYERS: { name: string; files: string[]; isolated?: boolean }[] = [
   { name: 'model: types only, shared with the web app', files: ['model.ts'] },
-  { name: 'rules: pure functions', files: ['batch.ts', 'bot-comment.ts', 'chat-activity.ts', 'checklist.ts'] },
+  { name: 'rules: pure functions', files: ['batch.ts', 'bot-comment.ts', 'chat-activity.ts', 'checklist.ts', 'ticket.ts'] },
   {
-    name: 'infrastructure: database, settings, git, GitHub, notifications',
-    files: ['config.ts', 'util.ts', 'db.ts', 'settings.ts', 'notify.ts', 'github.ts', 'git.ts', 'excerpt.ts'],
+    name: 'infrastructure: database, settings, git, GitHub, Jira, notifications',
+    files: ['config.ts', 'util.ts', 'db.ts', 'settings.ts', 'notify.ts', 'github.ts', 'git.ts', 'excerpt.ts', 'jira.ts'],
   },
   { name: 'base: what every PR has', files: ['prs.ts', 'agent-tools.ts', 'session.ts'] },
   { name: 'roles: what differs between my own PRs and the PRs I review', files: ['roles/'] },

@@ -1,8 +1,8 @@
 import { formatDate } from '@angular/common';
 import type { Signal, TemplateRef } from '@angular/core';
-import type { Pr, WorkItem } from './api';
+import type { Pr, TicketDraft, WorkItem } from './api';
 
-export type Action = 'accept' | 'reject' | 'reply' | 'skip';
+export type Action = 'accept' | 'reject' | 'reply' | 'skip' | 'ticket';
 
 export interface Decision {
   action: Action | '';
@@ -10,6 +10,8 @@ export interface Decision {
   replyDraft: string;
   /** Whether the reply field is shown: an empty reply lets the agent write it. */
   writeReply: boolean;
+  /** The preview of the follow-up ticket, filled when I first choose Ticket. */
+  ticket?: TicketDraft;
 }
 
 export interface ReviewEdit {

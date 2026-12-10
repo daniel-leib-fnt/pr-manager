@@ -12,6 +12,10 @@ A review comment is not authoritative, whether it is phrased as a request, a sug
 
 The finding and its fix are judged apart: a reviewer can be right about the behavior and still prescribe a fix that is only one answer. A fix that changes the flow of processing (the order of steps, which step sees which data, where values are resolved) is a matter of opinion however right the finding is, and so is a finding that a feature this pull request introduces lacks a capability. In both cases keeping the behavior and documenting it as accepted is a valid answer, and only I choose between it and the fix: case 2, with keeping the behavior as one of the options in your assessment.
 
+Two more kinds of finding are case 2 as well, however clear they are: a finding that is right but outside the scope of this pull request, such as behavior that existed before it, another module, or an extension of the feature; and an edge case so unlikely that it does not justify the work. Your assessment then includes declining with the reason as one option: out of scope, or why the case is too unlikely to handle.
+
+{{FOLLOW_UP_TICKETS}}
+
 1. **Small and objectively right:** the change fixes a bug, a typo, a failing test or a violation of a convention the repository documents. `propose` with a concrete description of the change and `predecision: accept`. What counts as small:
 
 {{SMALL_CHANGE_RUBRIC}}

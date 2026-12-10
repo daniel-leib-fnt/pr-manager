@@ -66,6 +66,11 @@ export interface RoleChat<P extends Pr = Pr> {
   items(db: Db, pr: P, changes: Record<string, unknown>): ChatCard['items'];
   /** The entries the changes refer to, as they are now: the card is out of date when this differs at accept time. */
   snapshot(db: Db, pr: P, changes: Record<string, unknown>): string;
+  /**
+   * What has to happen outside the database before `apply`, such as creating a follow-up ticket I approved with
+   * the card. Runs after the snapshot check, outside the transaction; `apply` finds its outcome in the database.
+   */
+  prepare?(db: Db, pr: P, changes: Record<string, unknown>): Promise<void>;
   /** Applies the changes, which `snapshot` showed to still fit. Runs in a transaction. */
   apply(db: Db, pr: P, changes: Record<string, unknown>): void;
 }
@@ -138,7 +143,7 @@ export interface Role<P extends Pr = Pr, S = unknown> {
   /** The group of a PR that neither waits for me nor has runnable work. */
   idleGroup(db: Db, pr: P): Group;
   summary(db: Db, pr: P): RoleSummary;
-  detail(db: Db, pr: P): Promise<{ findings: FindingView[]; threads: ReviewThreadView[] }>;
+  detail(db: Db, pr: P): Promise<{ findings: FindingView[]; threads: ReviewThreadView[]; ticketKeys: string[] | null }>;
   /** Actions of this role, keyed like `POST submit`; they win over the common ones of the same key. */
   routes: Record<string, Route<P>>;
 }

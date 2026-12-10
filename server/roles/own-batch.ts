@@ -2,7 +2,7 @@ import { type TaskSource, checkTask, hasProse } from '../checklist.ts';
 import { type Db, now } from '../db.ts';
 import { Blocked, Diverged, git, isDirty, localChanged, push, rebaseOntoBase, sync } from '../git.ts';
 import { GithubError, prDetail, resolveThread, rest, viewer } from '../github.ts';
-import type { Comment, Decision, OpenThread, OwnPr, SelfReview } from '../model.ts';
+import type { Comment, Decision, OpenThread, OwnPr, SelfReview, TicketDraft } from '../model.ts';
 import { clearNotification } from '../notify.ts';
 import {
   appendFinalReview,
@@ -18,6 +18,7 @@ import {
 import { block, submitAnswers } from '../prs.ts';
 import { setting } from '../settings.ts';
 import { bus, changed } from '../util.ts';
+import { createTickets } from './own-ticket.ts';
 
 /**
  * New activity on an open batch: a failed self-review is retried on what comes next. When the activity is mine, the agent also gets its correction round back.
@@ -296,17 +297,23 @@ export async function closeBatch(ctx: { db: Db; pr: OwnPr; ingest: (pr: OwnPr) =
 }
 
 export interface SubmitInput {
-  comments?: { id: number; action: Decision; proposal?: string; replyDraft?: string }[];
+  /** `ticket` is the preview I approved, with action ticket. */
+  comments?: { id: number; action: Decision; proposal?: string; replyDraft?: string; ticket?: TicketDraft }[];
   answers?: { id: number; answer: string }[];
 }
 
 /**
  * Settles one proposal. A reply I typed is posted as written; without one, the agent writes it, guided by the
- * proposal text. Returns whether the agent has work to do for it.
+ * proposal text. A ticket, which the caller has created, always gets its reply from the agent, since it names
+ * the ticket; a reply given with it is what the agent writes it from. Returns whether the agent has work to do for it.
  */
 export function decide(db: Db, c: Comment, action: Decision, proposal: string | null, replyDraft: string | null, byAgent = false): boolean {
   const reply = replyDraft?.trim() || null;
   const base = { proposal, auto: 0, decision: action, by_agent: byAgent ? 1 : 0 };
+  if (action === 'ticket') {
+    db.update('comments', c.id, { ...base, state: 'accepted', reply_draft: reply, reply_edited: 0, clarify: 0 });
+    return true;
+  }
   if (action === 'skip') {
     db.update('comments', c.id, { ...base, state: 'skipped', skip_reason: null });
   } else if (action === 'reject' && reply) {
@@ -326,13 +333,27 @@ export function decide(db: Db, c: Comment, action: Decision, proposal: string | 
   return false;
 }
 
-/** My decisions on proposals and answers to questions, submitted at once like a review. */
-export function submitDecisions(db: Db, pr: OwnPr, input: SubmitInput) {
+/** An open proposal of this PR, or undefined. */
+const openProposal = (db: Db, pr: OwnPr, id: number) => {
+  const c = db.comment(id);
+  return c && c.pr_id === pr.id && c.state === 'proposal' ? c : undefined;
+};
+
+/**
+ * My decisions on proposals and answers to questions, submitted at once like a review. The tickets I approved are
+ * created first; one that fails leaves its item open with the error, and the other decisions still apply.
+ */
+export async function submitDecisions(db: Db, pr: OwnPr, input: SubmitInput) {
+  const tickets = (input.comments ?? []).flatMap((d) => {
+    const comment = d.action === 'ticket' ? openProposal(db, pr, d.id) : undefined;
+    return comment ? [{ comment, draft: d.ticket ?? { project: '', summary: '', description: '' } }] : [];
+  });
+  const created = await createTickets(db, pr, tickets);
   let needsAgent = false;
   db.transaction(() => {
     for (const d of input.comments ?? []) {
-      const c = db.comment(d.id);
-      if (!c || c.pr_id !== pr.id || c.state !== 'proposal') continue;
+      const c = openProposal(db, pr, d.id);
+      if (!c || (d.action === 'ticket' && !created.has(c.id))) continue;
       if (decide(db, c, d.action, d.proposal ?? c.proposal, d.replyDraft ?? null)) needsAgent = true;
     }
     if (submitAnswers(db, pr, input.answers)) needsAgent = true;

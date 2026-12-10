@@ -5,7 +5,7 @@ import type { Message } from './components/conversation';
 import { GroupToggle } from './components/group-toggle';
 import { ItemHead } from './components/item-head';
 import { ThreadView } from './components/thread-view';
-import { type Entry, headline, kindLabel, messages, outcome, replyOf } from './own-entries';
+import { type Entry, headline, kindLabel, messages, outcome, replyOf, ticketOf } from './own-entries';
 import { plural } from './pr-view';
 import { Markdown } from './components/markdown';
 
@@ -54,6 +54,11 @@ const dayOf = (iso: string) => {
                 <span class="tag" [class]="outcome(e).cls">{{ outcome(e).text }}</span>
                 @if (outcome(e).agent) {
                   <span class="tag small info">Agent</span>
+                }
+                @if (e.comment && ticketOf(e.comment)?.key) {
+                  <a class="tag small info" [href]="ticketOf(e.comment)!.url" target="_blank" rel="noopener">
+                    {{ ticketOf(e.comment)!.key }}
+                  </a>
                 }
               </app-item-head>
               @if (isOpen(e)) {
@@ -105,6 +110,7 @@ export class DoneList {
   protected readonly headline = headline;
   protected readonly kindLabel = kindLabel;
   protected readonly outcome = outcome;
+  protected readonly ticketOf = ticketOf;
   /** Rows I folded or unfolded; every row starts folded. */
   private readonly folds = signal<Record<string, boolean>>({});
   /** Groups I folded; every group starts open. */

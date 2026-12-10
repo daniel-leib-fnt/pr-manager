@@ -24,6 +24,8 @@ export const config = {
   promptDir: join(repoRoot, 'prompts'),
   claudePath: env.PR_MANAGER_CLAUDE_PATH,
   mcpServersFile: env.PR_MANAGER_MCP_SERVERS,
+  /** Base URL of Jira (Data Center), for follow-up tickets; unset turns them off. The token comes from PR_MANAGER_JIRA_TOKEN. */
+  jiraUrl: env.PR_MANAGER_JIRA_URL?.trim().replace(/\/+$/, '') || undefined,
 };
 
 /** A stdio or remote MCP server definition, in the shape the Agent SDK takes. */

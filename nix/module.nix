@@ -17,6 +17,15 @@ let
       exit 1
     }
     export CLAUDE_CODE_OAUTH_TOKEN="$token"
+    ${lib.optionalString (cfg.jira.url != null) ''
+      # Without the Jira token the daemon still runs; creating a follow-up ticket then fails with a message.
+      if jira_token=$(${pkgs.libsecret}/bin/secret-tool lookup ${lib.escapeShellArgs cfg.jira.tokenAttributes}); then
+        export PR_MANAGER_JIRA_TOKEN="$jira_token"
+      else
+        echo "pr-manager: Jira token not found in the Secret Service (${toString cfg.jira.tokenAttributes}); follow-up tickets cannot be created" >&2
+      fi
+      export PR_MANAGER_JIRA_URL=${lib.escapeShellArg cfg.jira.url}
+    ''}
     export PR_MANAGER_PORT=${toString cfg.port}
     export PR_MANAGER_SETTINGS=${settingsFile}
     export PR_MANAGER_MCP_SERVERS=${mcpServersFile}
@@ -123,6 +132,26 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ "service" "pr-manager" ];
       description = "Secret Service attributes (for `secret-tool lookup`) of the Claude OAuth token.";
+    };
+
+    jira = {
+      url = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "https://jira.example.com";
+        description = ''
+          Base URL of Jira (Data Center) for follow-up tickets: a review comment on my PR can be answered
+          with a ticket, whose preview I approve on the dashboard before the daemon creates it. Null turns
+          follow-up tickets off.
+        '';
+      };
+
+      tokenAttributes = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ "service" "pr-manager" "account" "jira" ];
+        example = [ "service" "mcp-atlassian" "account" "jira" ];
+        description = "Secret Service attributes (for `secret-tool lookup`) of the Jira personal access token.";
+      };
     };
   };
 

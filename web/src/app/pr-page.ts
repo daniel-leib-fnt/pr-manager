@@ -54,6 +54,7 @@ import { WorkList } from './components/work-list';
           [pr]="d.pr"
           [comments]="d.comments"
           [questions]="d.questions"
+          [ticketKeys]="d.ticketKeys"
           [draft]="draft()"
           [busy]="busy()"
           (changed)="persist()"

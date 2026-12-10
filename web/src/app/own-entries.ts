@@ -1,4 +1,4 @@
-import type { Comment, Question } from './api';
+import type { Comment, Question, Ticket, TicketDraft } from './api';
 import type { Choice } from './components/choice-group';
 import type { Message } from './components/conversation';
 import type { Action, Decision, Draft } from './pr-view';
@@ -15,11 +15,45 @@ export const ACTIONS: Choice<Action>[] = [
     tone: 'plain',
     help: 'Nothing is posted and nothing is resolved. A skipped thread keeps the PR with me until it is answered or resolved on GitHub.',
   },
+  {
+    value: 'ticket',
+    label: 'Ticket',
+    tone: 'info',
+    help: 'No code change; submitting creates the follow-up ticket of the preview, a reply names it and the thread is resolved.',
+  },
 ];
 
-export const LABEL: Record<Action, string> = { accept: 'Accept', reject: 'Reject', reply: 'Reply', skip: 'Skip' };
-export const TAG_CLASS: Record<Action, string> = { accept: 'ok', reject: 'warn', reply: 'info', skip: '' };
-const DONE_LABEL: Record<Action, string> = { accept: 'Accepted', reject: 'Rejected', reply: 'Replied', skip: 'Skipped' };
+export const LABEL: Record<Action, string> = { accept: 'Accept', reject: 'Reject', reply: 'Reply', skip: 'Skip', ticket: 'Ticket' };
+export const TAG_CLASS: Record<Action, string> = { accept: 'ok', reject: 'warn', reply: 'info', skip: '', ticket: 'info' };
+const DONE_LABEL: Record<Action, string> = { accept: 'Accepted', reject: 'Rejected', reply: 'Replied', skip: 'Skipped', ticket: 'Ticket' };
+
+/** Kinds of item a follow-up ticket can answer: what a person wrote on the PR (`TICKETABLE` in server/ticket.ts). */
+const TICKETABLE = new Set(['thread', 'issue_comment', 'review_body']);
+
+/** The decisions a proposal offers: Ticket only for a review comment, and only when follow-up tickets are on. */
+export const actionsFor = (c: Comment, ticketKeys: string[] | null) =>
+  ACTIONS.filter((a) => a.value !== 'ticket' || (ticketKeys !== null && TICKETABLE.has(c.kind)));
+
+export const ticketOf = (c: Comment): Ticket | null => (c.ticket ? (JSON.parse(c.ticket) as Ticket) : null);
+
+/**
+ * The preview when I first choose Ticket: the agent's draft, or one built from the comment, with the project of the
+ * PR's first ticket. Jira wiki markup, since that is what Jira renders.
+ */
+export function ticketPrefill(c: Comment, ticketKeys: string[] | null, prUrl: string): TicketDraft {
+  const t = ticketOf(c);
+  const project = ticketKeys?.[0]?.replace(/-\d+$/, '') ?? '';
+  if (t) return { project: t.project || project, summary: t.summary, description: t.description };
+  const where = c.path ? `{{${c.path}}}${c.line ? ` line ${c.line}` : ''}` : null;
+  const description = [
+    c.task ?? messages(c)[0]?.text ?? c.body,
+    '',
+    ...(where ? [`*Code:* ${where}`] : []),
+    ...(c.url ? [`*Review comment:* [${c.url}]`] : []),
+    `*Pull request:* [${prUrl}]`,
+  ].join('\n');
+  return { project, summary: headline(c), description };
+}
 
 /** One entry of the decision list of my PR: a comment or a question of the agent. */
 export interface Entry {
@@ -35,7 +69,7 @@ export interface Entry {
 /** The decision a fixed or skipped comment stands for, shown on its folded card. */
 export function settledDecision(c: Comment): Action | null {
   if (c.state === 'fixed') return c.clarify ? 'reply' : 'accept';
-  if (c.state === 'skipped') return c.skip_reason?.trim() ? 'reject' : 'skip';
+  if (c.state === 'skipped') return c.decision === 'ticket' ? 'ticket' : c.skip_reason?.trim() ? 'reject' : 'skip';
   return null;
 }
 

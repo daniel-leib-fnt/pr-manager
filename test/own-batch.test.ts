@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CommentKind, CommentState, Decision, OwnPr, ReviewPr } from '../server/model.ts';
-import { addConflict, applyPredecisions, recheckAfterPush, submitDecisions } from '../server/roles/own-batch.ts';
+import { addConflict, applyPredecisions, decide, recheckAfterPush, submitDecisions } from '../server/roles/own-batch.ts';
 import { draftThreadReply } from '../server/roles/review-tools.ts';
 import { enqueueReReview } from '../server/roles/review.ts';
 import { openDb } from '../server/db.ts';
@@ -30,7 +30,7 @@ test('one open conflict per PR from the poll, a new one for every failed rebase 
   assert.equal((db.pr(id) as OwnPr).batch_head_sha, 'a1');
 });
 
-test('pre-decisions wait while anything is open, then take effect together', () => {
+test('pre-decisions wait while anything is open, then take effect together', async () => {
   const db = openDb(':memory:');
   const id = db.insertPr({
     url: 'u',
@@ -53,7 +53,7 @@ test('pre-decisions wait while anything is open, then take effect together', () 
   assert.equal(applyPredecisions(db, pr), false, 'one proposal still waits for me');
   assert.equal(db.comment(accept)!.state, 'proposal');
 
-  submitDecisions(db, pr, { comments: [{ id: mine, action: 'reject' }] });
+  await submitDecisions(db, pr, { comments: [{ id: mine, action: 'reject' }] });
 
   assert.equal(db.comment(mine)!.state, 'accepted');
   assert.equal(db.comment(accept)!.state, 'accepted', 'applied together with my decision');
@@ -61,6 +61,64 @@ test('pre-decisions wait while anything is open, then take effect together', () 
   assert.equal(db.comment(skip)!.state, 'skipped', 'a skip needs no agent');
   assert.equal(db.comment(accept)!.by_agent, 0, 'I submitted the batch, so its pre-decisions count as mine');
   assert.equal(db.workItems(id).filter((w) => w.kind === 'answers' && w.state === 'queued').length, 1);
+});
+
+test('a ticket decision leaves the reply to the agent, with a reply I gave as its basis', () => {
+  const db = openDb(':memory:');
+  const id = db.insertPr({
+    url: 'u',
+    repo: 'o/r',
+    number: 1,
+    title: 't',
+    author: 'me',
+    role: 'own',
+    head_ref: 'h',
+    head_sha: 'a1',
+    base_ref: 'main',
+  });
+  const c = db.insert('comments', { pr_id: id, kind: 'thread', gh_key: 'k', body: 'b', state: 'proposal', proposal: 'p' });
+
+  assert.equal(decide(db, db.comment(c)!, 'ticket', 'p', 'Tracked separately.'), true, 'the agent writes the reply');
+  const after = db.comment(c)!;
+  assert.equal(after.state, 'accepted');
+  assert.equal(after.decision, 'ticket');
+  assert.equal(after.reply_draft, 'Tracked separately.');
+  assert.equal(after.reply_edited, 0, 'not posted as is, since it has to name the ticket');
+});
+
+test('a ticket that was not created leaves its item open and the other decisions apply', async () => {
+  const db = openDb(':memory:');
+  const id = db.insertPr({
+    url: 'u',
+    repo: 'o/r',
+    number: 1,
+    title: 't',
+    author: 'me',
+    role: 'own',
+    head_ref: 'h',
+    head_sha: 'a1',
+    base_ref: 'main',
+  });
+  const pr = db.pr(id) as OwnPr;
+  const ticket = db.insert('comments', { pr_id: id, kind: 'thread', gh_key: 'k1', body: 'b', state: 'proposal', proposal: 'p' });
+  const other = db.insert('comments', { pr_id: id, kind: 'thread', gh_key: 'k2', body: 'b', state: 'proposal', proposal: 'p' });
+
+  // An invalid draft fails before anything reaches Jira.
+  await submitDecisions(db, pr, {
+    comments: [
+      { id: ticket, action: 'ticket', ticket: { project: '', summary: 'S', description: 'D' } },
+      { id: other, action: 'reject' },
+    ],
+  });
+
+  assert.equal(db.comment(ticket)!.state, 'proposal');
+  assert.deepEqual(JSON.parse(db.comment(ticket)!.ticket!), {
+    project: '',
+    summary: 'S',
+    description: 'D',
+    error: 'The ticket needs a Jira project key, such as SKALOS.',
+  });
+  assert.equal(db.comment(other)!.state, 'accepted');
 });
 
 const reviewPr = (db: ReturnType<typeof openDb>) =>

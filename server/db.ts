@@ -143,6 +143,7 @@ CREATE TABLE IF NOT EXISTS comments (
   reply_edited INTEGER NOT NULL DEFAULT 0,
   skip_reason TEXT,
   decision TEXT,
+  ticket TEXT,
   auto INTEGER NOT NULL DEFAULT 0,
   risk TEXT,
   confidence TEXT,
@@ -242,6 +243,7 @@ const ADDED_COLUMNS: [string, string, string][] = [
   ['findings', 'summary', 'TEXT'],
   ['prs', 'chat_session_id', 'TEXT'],
   ['chat_messages', 'activity', 'TEXT'],
+  ['comments', 'ticket', 'TEXT'],
 ];
 
 /** Role columns that `prs` gained before the role tables existed; a database older than them gets them first. */

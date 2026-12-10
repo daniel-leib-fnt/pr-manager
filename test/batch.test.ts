@@ -41,6 +41,7 @@ const comment = (over: Partial<Comment>): Comment => ({
   reply_edited: 0,
   skip_reason: null,
   decision: null,
+  ticket: null,
   auto: 0,
   risk: null,
   confidence: null,

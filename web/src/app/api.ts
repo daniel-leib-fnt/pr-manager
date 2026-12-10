@@ -22,6 +22,8 @@ export type {
   OwnPrSummary,
   ReviewPrSummary,
   PrSummary as Pr,
+  Ticket,
+  TicketDraft,
   CommentView as Comment,
   FindingView as Finding,
   ReviewThreadView as ReviewThread,

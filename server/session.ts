@@ -17,10 +17,17 @@ export const READ_DENY = [...DENY, 'Bash(git diff *--output*)', 'Bash(git log *-
 
 export const FILE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
 
-/** Environment of agent sessions: no GitHub token, no SSH, no credential helper. */
+/**
+ * Tools of an additional MCP server that create Jira tickets: a follow-up ticket is created by the daemon, after I
+ * approved its preview, so that exactly the preview is created.
+ */
+const TICKET_TOOLS = ['jira_create_issue', 'jira_batch_create_issues'];
+export const ticketDeny = (servers: string[]) => servers.flatMap((s) => TICKET_TOOLS.map((t) => `mcp__${s}__${t}`));
+
+/** Environment of agent sessions: no GitHub or Jira token, no SSH, no credential helper. */
 export function agentEnv(): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = { ...process.env };
-  for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'SSH_AUTH_SOCK']) delete env[k];
+  for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'SSH_AUTH_SOCK', 'PR_MANAGER_JIRA_TOKEN']) delete env[k];
   const emptyGh = join(config.stateDir, 'no-gh-config');
   mkdirSync(emptyGh, { recursive: true });
   return {

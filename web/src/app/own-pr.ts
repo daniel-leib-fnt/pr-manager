@@ -44,6 +44,8 @@ import { type Action, type ActionRequest, type Draft, type RoleRegions, type Rol
           [open]="isOpen(e)"
           [focused]="focused() === e.key"
           [num]="e.stage === 'open' ? number(e) : null"
+          [ticketKeys]="ticketKeys()"
+          [prUrl]="pr().url"
           (toggle)="fold(e)"
           (changed)="persist()"
           (decided)="advance(e)"
@@ -110,6 +112,8 @@ export class OwnPr implements RoleRegions {
   readonly pr = input.required<OwnPrSummary>();
   readonly comments = input.required<Comment[]>();
   readonly questions = input.required<Question[]>();
+  /** The tickets of the PR; null when follow-up tickets are off. */
+  readonly ticketKeys = input.required<string[] | null>();
   /** The unsent input of the page; this component fills `decisions` and `answers`. */
   readonly draft = input.required<Draft>();
   readonly busy = input.required<boolean>();
@@ -255,8 +259,9 @@ export class OwnPr implements RoleRegions {
     const comments = this.openEntries()
       .flatMap((e) => (e.comment ? [e.comment] : []))
       .map((c) => {
-        const { proposal, replyDraft } = decisionOf(d, c);
-        return { id: c.id, action: actionOf(d, c) as Action, proposal, replyDraft };
+        const { proposal, replyDraft, ticket } = decisionOf(d, c);
+        const action = actionOf(d, c) as Action;
+        return { id: c.id, action, proposal, replyDraft, ...(action === 'ticket' ? { ticket } : {}) };
       });
     const answers = this.openEntries()
       .flatMap((e) => (e.question && d.answers[e.question.id]?.trim() ? [e.question] : []))

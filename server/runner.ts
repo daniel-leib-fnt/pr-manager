@@ -11,7 +11,7 @@ import { notify } from './notify.ts';
 import { block, prName, prUrl } from './prs.ts';
 import { roleOf } from './roles/index.ts';
 import type { ReadOnlySession, Worker } from './roles/role.ts';
-import { FILE_TOOLS, DENY, READ_DENY, READ_TOOLS, sessionError, sessionOptions } from './session.ts';
+import { FILE_TOOLS, DENY, READ_DENY, READ_TOOLS, sessionError, sessionOptions, ticketDeny } from './session.ts';
 import { isExcluded, recordDenied, setting } from './settings.ts';
 import { bus, changed, errorMessage } from './util.ts';
 
@@ -174,7 +174,7 @@ export function createRunner({ db }: { db: Db }) {
           ...Object.keys(extra).map((name) => `mcp__${name}`),
         ],
         disallowedTools: ['AskUserQuestion'],
-        settings: { permissions: { deny: DENY } },
+        settings: { permissions: { deny: [...DENY, ...ticketDeny(Object.keys(extra))] } },
         mcpServers: {
           ...extra,
           [AGENT_TOOL_SERVER]: createAgentTools(

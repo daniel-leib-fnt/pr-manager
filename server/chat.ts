@@ -224,6 +224,7 @@ export function createChat({ db }: { db: Db }) {
         start(pr, note);
         return { stale: true };
       }
+      await role.chat.prepare?.(db, pr, card.changes);
       db.transaction(() => {
         role.chat.apply(db, pr, card.changes);
         db.update('chat_messages', id, { card_state: 'applied' });

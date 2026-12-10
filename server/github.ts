@@ -74,6 +74,12 @@ export async function rest<T = unknown>(method: string, path: string, body?: unk
   return (type.includes('json') ? await res.json() : await res.text()) as T;
 }
 
+/** The messages of the commits of a PR, oldest first; GitHub returns at most 250. */
+export async function prCommitMessages(repo: string, number: number): Promise<string[]> {
+  const commits = await rest<{ commit: { message: string } }[]>('GET', `/repos/${repo}/pulls/${number}/commits?per_page=100`);
+  return commits.map((c) => c.commit.message);
+}
+
 const PR_FIELDS = `
   url number title isDraft state merged updatedAt
   mergeStateStatus
