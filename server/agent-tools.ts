@@ -1,8 +1,9 @@
 import { type SdkMcpToolDefinition, createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { botBody, botThread } from './bot-comment.ts';
 import type { Db } from './db.ts';
 import { type GhPrDetail, prDetail } from './github.ts';
-import type { Pr } from './model.ts';
+import type { Comment, Pr } from './model.ts';
 import { changed } from './util.ts';
 
 export const ok = (text: string) => ({ content: [{ type: 'text' as const, text }] });
@@ -81,6 +82,109 @@ export function getPrTool(ctx: ToolContext, describe: () => Promise<Record<strin
       ),
     );
   });
+}
+
+const cut = (text: string | null, n: number) => (text && text.length > n ? `${text.slice(0, n)}…` : text);
+
+/** Comments whose story is over or waits only for the push: the dashboard lists them, the chat gets them in short. */
+const SETTLED = new Set<Comment['state']>(['done', 'gone', 'fixed', 'skipped']);
+
+const conversation = (c: Comment) => (c.kind === 'thread' ? botThread(c.body) : botBody(c.author, c.body));
+
+/**
+ * `get_dashboard`, for the chat: what the dashboard shows of the PR, so that the chat can talk about anything I
+ * see there. `status` adds the role's state (self-review, batch, push, review draft). Settled comments come in short;
+ * `commentId` returns one comment in full, with its questions and notes.
+ */
+export function dashboardTool(ctx: ToolContext, status: () => Record<string, unknown>): AgentTool {
+  const { db, prId } = ctx;
+  return def(
+    'get_dashboard',
+    'Returns what my pr-manager dashboard shows of this PR: its status (blocked, paused, build, batch, self-review, push, review draft), every comment with its state and decision, the questions with my answers, the notes and follow-ups, and the latest runs with their errors. Settled comments come in short; pass commentId for one comment in full. Call it whenever I refer to something on the dashboard, and before you say you cannot see something.',
+    { commentId: z.number().optional() },
+    async ({ commentId }) => {
+      if (commentId !== undefined) {
+        const c = db.comment(commentId);
+        if (!c || c.pr_id !== prId) return fail(`Comment ${commentId} does not belong to this PR.`);
+        return ok(
+          JSON.stringify(
+            {
+              ...c,
+              body: conversation(c),
+              questions: db.questions(prId).filter((q) => q.comment_id === c.id),
+              followUps: db.followUps(prId).filter((f) => f.comment_id === c.id),
+            },
+            null,
+            2,
+          ),
+        );
+      }
+      const p = ctx.pr();
+      return ok(
+        JSON.stringify(
+          {
+            status: {
+              state: p.state,
+              draft: !!p.is_draft,
+              paused: !!p.paused,
+              ignored: !!p.ignored,
+              blocked: p.blocked,
+              agentRunning: !!p.agent_running,
+              build: p.check_state,
+              head: p.head_sha,
+              ...status(),
+            },
+            comments: db.comments(prId).map((c) =>
+              SETTLED.has(c.state)
+                ? {
+                    commentId: c.id,
+                    kind: c.kind,
+                    state: c.state,
+                    decision: c.decision,
+                    author: c.author,
+                    path: c.path,
+                    line: c.line,
+                    text: cut(conversation(c), 120),
+                  }
+                : {
+                    commentId: c.id,
+                    kind: c.kind,
+                    state: c.state,
+                    decision: c.decision,
+                    byAgent: !!c.by_agent,
+                    author: c.author,
+                    path: c.path,
+                    line: c.line,
+                    url: c.url,
+                    text: cut(conversation(c), 400),
+                    proposal: cut(c.proposal, 400),
+                    reply: cut(c.reply_draft, 400),
+                  },
+            ),
+            questions: db.questions(prId).map((q) => ({
+              questionId: q.id,
+              commentId: q.comment_id,
+              state: q.state,
+              question: q.state === 'open' ? q.question : cut(q.question, 200),
+              answer: cut(q.answer, 200),
+            })),
+            followUps: db.followUps(prId).map((f) => ({
+              commentId: f.comment_id,
+              severity: f.severity,
+              state: f.state,
+              text: f.state === 'open' ? f.text : cut(f.text, 150),
+            })),
+            latestRuns: db
+              .workItems(prId)
+              .slice(-15)
+              .map((w) => ({ kind: w.kind, state: w.state, error: cut(w.error, 300), started: w.started_at, finished: w.finished_at })),
+          },
+          null,
+          2,
+        ),
+      );
+    },
+  );
 }
 
 /**

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { type Options, type SDKResultMessage, createSdkMcpServer, deleteSession, query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { AGENT_TOOL_SERVER, def, fail, getPrTool, ok, toolContext } from './agent-tools.ts';
+import { AGENT_TOOL_SERVER, dashboardTool, def, fail, getPrTool, ok, toolContext } from './agent-tools.ts';
 import { advance, finish } from './chat-activity.ts';
 import type { Db } from './db.ts';
 import { ensureWorktree } from './git.ts';
@@ -104,7 +104,14 @@ export function createChat({ db }: { db: Db }) {
           [AGENT_TOOL_SERVER]: createSdkMcpServer({
             name: AGENT_TOOL_SERVER,
             version: '1.0.0',
-            tools: [getPrTool(ctx, () => role.chat.describe(ctx)), settleTool(pr, pending)],
+            tools: [
+              getPrTool(ctx, () => role.chat.describe(ctx)),
+              dashboardTool(ctx, () => {
+                const current = db.pr(pr.id)!;
+                return { ...role.summary(db, current), ...role.chat.status(db, current) };
+              }),
+              settleTool(pr, pending),
+            ],
           }),
         },
         canUseTool: async (name) => ({

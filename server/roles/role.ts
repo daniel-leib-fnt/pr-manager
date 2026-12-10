@@ -56,6 +56,8 @@ export interface Worker {
 export interface RoleChat<P extends Pr = Pr> {
   /** The role's part of `get_pr` in a chat: the open decisions with their ids, and what else the chat should know. */
   describe(ctx: ToolContext<P>): Promise<Record<string, unknown>>;
+  /** The role's part of the status in `get_dashboard`: what the dashboard shows of the PR beyond the rows every PR has. */
+  status(db: Db, pr: P): Record<string, unknown>;
   /** The role's fields of `settle`, all optional. */
   shape: Shape;
   /** How to fill them, appended to the description of `settle`. */

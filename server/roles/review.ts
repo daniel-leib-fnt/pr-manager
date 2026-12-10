@@ -286,6 +286,30 @@ const reviewChat: RoleChat<ReviewPr> = {
     };
   },
 
+  status(db, pr) {
+    return {
+      review: {
+        state: pr.review_state,
+        verdict: pr.review_verdict,
+        draftForCommit: pr.review_draft_sha,
+        submittedFor: pr.reviewed_sha,
+        submittedAt: pr.reviewed_at,
+        outOfDate: !!pr.review_out_of_date,
+        startedWithoutBuild: !!pr.review_without_build,
+        taskBoxOpen: !!pr.review_task_open,
+      },
+      findings: db.findings(pr.id).map((f) => ({
+        findingId: f.id,
+        kind: f.kind,
+        state: f.state,
+        path: f.path,
+        line: f.line,
+        summary: f.summary,
+        body: f.state === 'draft' ? f.body : f.body.length > 200 ? `${f.body.slice(0, 200)}…` : f.body,
+      })),
+    };
+  },
+
   shape: {
     findings: z
       .array(z.object({ findingId: z.number(), drop: z.boolean().optional(), body: z.string().optional(), summary: z.string().optional() }))

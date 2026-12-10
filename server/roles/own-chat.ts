@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { botBody, botThread } from '../bot-comment.ts';
 import type { Db } from '../db.ts';
-import type { Comment, Decision, OwnPr } from '../model.ts';
+import type { Comment, Decision, OwnPr, SelfReview } from '../model.ts';
 import { decide } from './own-batch.ts';
 import { describeOwn } from './own-tools.ts';
 import type { RoleChat } from './role.ts';
@@ -44,6 +44,32 @@ export const ownChat: RoleChat<OwnPr> = {
         ...(c.reason ? { agentReason: c.reason } : {}),
       })),
       inProgress: (await describeOwn(ctx)).openItems,
+    };
+  },
+
+  status(_db, pr) {
+    const result = pr.self_review_result ? (JSON.parse(pr.self_review_result) as SelfReview) : null;
+    return {
+      batchStartedFrom: pr.batch_head_sha,
+      pushedHeadNotYetReported: pr.pushed_sha,
+      selfReview: pr.self_review_sha
+        ? {
+            commit: pr.self_review_sha,
+            state: pr.self_review_state ?? 'pending',
+            ...(pr.self_review_state === 'failed'
+              ? {
+                  meaning:
+                    'The push of the open batch waits for me: I repeat the review or push anyway on the dashboard. A new commit, such as the fix the agent makes for an instruction, gets a new review.',
+                }
+              : {}),
+            correctionRounds: pr.self_review_round,
+            ...result,
+          }
+        : null,
+      ciFixAttempts: pr.ci_attempts,
+      approvedAndMergeable: !!pr.ready,
+      finalReviewWaitingForMyTick: pr.final_review_id ? `${pr.url}#issuecomment-${pr.final_review_id}` : null,
+      nudgedAt: pr.nudged_at,
     };
   },
 

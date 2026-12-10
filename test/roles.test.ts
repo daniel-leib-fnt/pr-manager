@@ -571,6 +571,36 @@ test('a chat card fits only open decisions, needs a reply, and is out of date on
   assert.notEqual(own.chat.snapshot(db, pr, changes), before);
 });
 
+test('the chat sees a self-review that did not pass, with its findings, and every finding of my review', () => {
+  const { db, ownPr, reviewPr } = setup();
+  assert.equal(own.chat.status(db, ownPr()).selfReview, null);
+  const result = {
+    verdict: 'changes',
+    route: 'escalate',
+    summary: 's',
+    findings: [{ path: 'a.kt', line: 9, body: 'throws now' }],
+    reason: null,
+  };
+  db.updatePr(ownPr().id, { self_review_sha: 'c1', self_review_state: 'failed', self_review_result: JSON.stringify(result) });
+  const selfReview = own.chat.status(db, ownPr()).selfReview as Record<string, unknown>;
+  assert.equal(selfReview['state'], 'failed');
+  assert.equal(selfReview['commit'], 'c1');
+  assert.deepEqual(selfReview['findings'], result.findings);
+  assert.match(String(selfReview['meaning']), /push of the open batch waits/);
+
+  const pr = reviewPr();
+  db.insert('findings', { pr_id: pr.id, body: 'draft point', state: 'draft' });
+  db.insert('findings', { pr_id: pr.id, body: 'sent point', state: 'submitted' });
+  const findings = review.chat.status(db, pr).findings as { state: string; body: string }[];
+  assert.deepEqual(
+    findings.map((f) => [f.state, f.body]),
+    [
+      ['draft', 'draft point'],
+      ['submitted', 'sent point'],
+    ],
+  );
+});
+
 test('a settled chat changes and drops entries of my review draft and its verdict', () => {
   const { db, reviewPr } = setup();
   db.updatePr(reviewPr().id, { review_state: 'draft', review_verdict: 'REQUEST_CHANGES' });
